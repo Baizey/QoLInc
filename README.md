@@ -1,6 +1,6 @@
-# QoLInc — three shifts for Software Inc.
+# QoLInc — shifts and staff coverage for Software Inc.
 
-Experimental single-player code mod. Keep one native team, leader, HR setup, room and project assignments. Split the roster into three eight-hour shifts without moving employees between teams.
+Experimental single-player code mod. Split a native team into three shifts under one leader, or plan permanent staff coverage by room group. Both features are opt-in.
 
 **Status:** source compiles against Steam build 24837201. Queue tests use a simulation, not a running game. The in-game UI, save round trip, Workshop loader and actual employee attendance still need playtesting. Use a copy of a save.
 
@@ -9,6 +9,7 @@ Experimental single-player code mod. Keep one native team, leader, HR setup, roo
 1. Close the game. Copy **only the inner [QoLInc](QoLInc/) folder** into the game's `DLLMods` folder. The game recursively compiles source files; do not copy the repository root or tests.
 2. Start the game, review the source prompt and enable **QoLInc** in Options → Mods.
 3. In **Manage Teams**, check **Shifts** after **Departure** for any eight-hour team. Hover over the checkbox to see hours and roster counts. No row selection is required. Uncheck it to return to a single schedule.
+4. In **Manage Staff**, use **Staff coverage…** above the staff list. Select anyone you want to protect before opening the planner.
 
 For a standard Linux Steam installation, from this checkout:
 
@@ -18,7 +19,18 @@ mkdir -p "$game/DLLMods/QoLInc"
 cp QoLInc/*.cs "$game/DLLMods/QoLInc/"
 ```
 
-## Expected behavior
+## Staff coverage
+
+Choose **Unassigned** or one room group, then set **First shift**. The grid shows permanent staff on that schedule. Most roles have six four-hour blocks. Security has three eight-hour blocks. Changing the group, first hour or selection protection reloads the grid and discards the draft.
+
+Use −/+ to set headcounts. For example, take one cleaner off 08–12 and add one at 16–20. **Review** should show one move and no hires. The planner keeps staff in their existing slots where possible and fills gaps from the same role and group before recommending hires. Extra staff keep their current schedules. Nobody is fired.
+
+- Selected staff count toward coverage but cannot be moved while **Protect selected** is on. Temporary staff, people assigned to multiple groups and starts outside this grid stay under manual control. Grid payroll excludes them.
+- **Review** shows new hires and the added monthly payroll. Only confirming applies the schedule. Closing or resetting the editor does not change staff. Reopen it if the roster or group changed.
+- This sets normal game schedules once, not an ongoing hiring rule. Staff at work or commuting finish their current trip. Existing leave-when-done settings still apply. Avoid managing the same couriers with two mods.
+- Confirmed hires and schedule changes are native game state and remain if the mod is removed.
+
+## Team shifts
 
 With native hours 08:00–16:00, roster positions 1, 4, 7… start at 08:00; 2, 5, 8… at 16:00; 3, 6, 9… at 00:00. This uses the team's internal roster, not the current UI sort. Removing an employee may change other employees' shifts.
 
@@ -30,6 +42,8 @@ The mod adjusts queued trips, not people at work or already on the bus. The game
 
 ## Validation
 
-Run `bash check.sh` with Bash and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the Workshop source in C# 3 mode against the installed assemblies and runs the scheduler against test doubles. No game files are distributed or modified.
+Run `bash check.sh` with Bash and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the Workshop source in C# 3 mode against the installed assemblies and runs the schedulers against test doubles. No game files are distributed or modified.
 
-In a duplicate save, try six employees at 08:00–16:00 and leave a second team untouched. Sort and scroll the Teams list, check the per-row previews, then move Arrival across midnight. Observe actual desk arrivals for several days, including fast-forward. Check for early carpool passengers and double shifts. Save during the morning commute, reload, then try a transfer, an absence, and switching the feature off. Verify normal attendance resumes on the next commute and the save opens without the mod.
+For staff, test in a duplicate save. Protect one cleaner, move a second, then preview and cancel a security hire. Reopen the grid, confirm the hire and check the new guard's room group, hours and next trip. Verify all other groups and protected staff stayed unchanged.
+
+For teams, try six employees at 08:00–16:00 and leave a second team untouched. Sort and scroll the Teams list, check the per-row previews, then move Arrival across midnight. Observe actual desk arrivals for several days, including fast-forward. Check for early carpool passengers and double shifts. Save during the morning commute, reload, then try a transfer, an absence, and switching the feature off. Verify normal attendance resumes on the next commute and the save opens without the mod.

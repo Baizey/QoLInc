@@ -1,23 +1,8 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
-using UnityEngine.UI;
 
 namespace QoLInc
 {
-    public class ShiftMeta : ModMeta
-    {
-        public override string Name { get { return "QoLInc"; } }
-
-        public override void ConstructOptionsScreen(RectTransform parent, bool inGame)
-        {
-            Text label = WindowManager.SpawnLabel();
-            label.text = "Use the Shifts column in Manage Teams. Arrival sets the first shift. Single-player only.";
-            WindowManager.AddElementToElement(label.gameObject, parent.gameObject,
-                new Rect(8, 8, 380, 64), Rect.zero);
-        }
-    }
-
     public class NativeShifts : ModBehaviour
     {
         // Renaming creates a new Team but retains the original HR object.
@@ -87,10 +72,7 @@ namespace QoLInc
 
         private bool Playing()
         {
-            GameSettings game = GameSettings.Instance;
-            return active && game != null && !game.EditMode && !game.IsNetworkMode &&
-                SelectorController.Instance != null && SelectorController.Instance.DoneLoading &&
-                TimeOfDay.Instance != null && game.sActorManager != null;
+            return active && QoLMeta.Playing();
         }
 
         private void LateUpdate()
