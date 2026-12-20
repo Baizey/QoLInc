@@ -6,10 +6,14 @@ namespace QoLInc
 {
     public class StaffCoverage : ModBehaviour
     {
-        private const float BarHeight = 30f;
+        private const float ButtonWidth = 92f;
+        private const float ToggleWidth = 170f;
+        private const float Gap = 4f;
         private StaffWindow staff;
-        private RectTransform list;
-        private Button open;
+        private RectTransform leave;
+        private RectTransform button;
+        private float originalRight;
+        private float lastWidth;
         private CoverageEditor editor;
 
         public override void OnActivate()
@@ -33,30 +37,56 @@ namespace QoLInc
             if (!QoLMeta.Playing() || HUD.Instance == null)
                 return;
             StaffWindow current = HUD.Instance.staffWindow;
-            if (current != staff)
+            if (staff != null && (current != staff || button == null))
                 Detach();
-            if (current != null && current.Window.Shown && open == null)
-                Attach(current);
+            if (current != null && current.Window.Shown)
+            {
+                if (button == null)
+                    Attach(current);
+                LayoutButton();
+            }
             if (editor != null && (staff == null || !staff.Window.Shown || !editor.IsVisible()))
                 CloseEditor();
         }
 
         private void Attach(StaffWindow current)
         {
-            // Reserve a strip inside Manage Staff. Keep the title bar and
-            // existing hiring/selection controls untouched as the window resizes.
             staff = current;
-            list = staff.StaffList.rectTransform;
-            open = WindowManager.SpawnButton();
-            open.GetComponentInChildren<Text>().text = "Staff coverage…";
+            // The leave toggle stretches from Apply to Schedule. Its right
+            // edge locates Schedule even when the toggle itself is hidden.
+            leave = staff.LeaveWhenDone.GetComponent<RectTransform>();
+            originalRight = leave.offsetMax.x;
+            lastWidth = -1f;
+            Button open = WindowManager.SpawnButton();
+            open.GetComponentInChildren<Text>().text = "Coverage";
             open.onClick.AddListener(OpenEditor);
-            RectTransform button = open.GetComponent<RectTransform>();
-            button.SetParent(list.parent, false);
-            button.anchorMin = new Vector2(list.anchorMin.x, list.anchorMax.y);
-            button.anchorMax = list.anchorMax;
-            button.offsetMin = new Vector2(list.offsetMin.x, list.offsetMax.y - 25f);
-            button.offsetMax = list.offsetMax;
-            list.offsetMax -= Vector2.up * BarHeight;
+            button = open.GetComponent<RectTransform>();
+            button.SetParent(leave.parent, false);
+            button.anchorMin = button.anchorMax = leave.anchorMax;
+            button.pivot = Vector2.one;
+        }
+
+        private void LayoutButton()
+        {
+            float width = ((RectTransform)leave.parent).rect.width;
+            if (width == lastWidth)
+                return;
+            lastWidth = width;
+            float available = width + originalRight - leave.offsetMin.x;
+            float reserve = ButtonWidth + 2f * Gap;
+            bool inline = available >= ToggleWidth + reserve;
+            leave.offsetMax = new Vector2(originalRight - (inline ? reserve : 0f), leave.offsetMax.y);
+            if (inline)
+            {
+                button.sizeDelta = new Vector2(ButtonWidth, leave.rect.height);
+                button.anchoredPosition = new Vector2(originalRight - Gap, leave.offsetMax.y);
+            }
+            else
+            {
+                // At minimum width, use the right end of the Permanent label row.
+                button.sizeDelta = new Vector2(ButtonWidth, 24f);
+                button.anchoredPosition = new Vector2(staff.StaffList.rectTransform.offsetMax.x, leave.offsetMin.y - 2f);
+            }
         }
 
         private void OpenEditor()
@@ -77,12 +107,12 @@ namespace QoLInc
         private void Detach()
         {
             CloseEditor();
-            if (open != null)
-                Destroy(open.gameObject);
-            if (list != null)
-                list.offsetMax += Vector2.up * BarHeight;
-            open = null;
-            list = null;
+            if (button != null)
+                Destroy(button.gameObject);
+            if (leave != null)
+                leave.offsetMax = new Vector2(originalRight, leave.offsetMax.y);
+            button = null;
+            leave = null;
             staff = null;
         }
     }

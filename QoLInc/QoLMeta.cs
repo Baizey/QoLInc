@@ -10,7 +10,7 @@ namespace QoLInc
         public override void ConstructOptionsScreen(RectTransform parent, bool inGame)
         {
             Text label = WindowManager.SpawnLabel();
-            label.text = "Manage Teams → Shifts\nManage Staff → Staff coverage\nSingle-player only.";
+            label.text = "Manage Teams → Shifts\nManage Staff → Coverage\nSingle-player only.";
             WindowManager.AddElementToElement(label.gameObject, parent.gameObject,
                 new Rect(8, 8, 380, 72), Rect.zero);
         }

@@ -9,7 +9,7 @@ Experimental single-player code mod. Split a native team into three shifts under
 1. Close the game. Copy **only the inner [QoLInc](QoLInc/) folder** into the game's `DLLMods` folder. The game recursively compiles source files; do not copy the repository root or tests.
 2. Start the game, review the source prompt and enable **QoLInc** in Options → Mods.
 3. In **Manage Teams**, check **Shifts** after **Departure** for any eight-hour team. Hover over the checkbox to see hours and roster counts. No row selection is required. Uncheck it to return to a single schedule.
-4. In **Manage Staff**, use **Staff coverage…** above the staff list. Select anyone you want to protect before opening the planner.
+4. In **Manage Staff**, click **Coverage** beside **Schedule**. In narrow windows it appears one row lower, opposite **Permanent**. Select anyone you want to protect before opening the planner.
 
 For a standard Linux Steam installation, from this checkout:
 
