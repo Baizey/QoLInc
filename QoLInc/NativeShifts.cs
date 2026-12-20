@@ -12,7 +12,7 @@ namespace QoLInc
         public override void ConstructOptionsScreen(RectTransform parent, bool inGame)
         {
             Text label = WindowManager.SpawnLabel();
-            label.text = "Select one 8-hour team in Manage Teams to toggle three shifts. Single-player only.";
+            label.text = "Use the Shifts column in Manage Teams. Arrival sets the first shift. Single-player only.";
             WindowManager.AddElementToElement(label.gameObject, parent.gameObject,
                 new Rect(8, 8, 380, 64), Rect.zero);
         }
@@ -26,14 +26,11 @@ namespace QoLInc
         private string[] pending;
         private int lastMinute = -1;
         private bool active;
-        private Button toggle;
-        private Text caption;
-        private Team shownTeam;
-        private int shownStart;
-        private bool shownSplit;
+        private ShiftColumn column;
 
         public override void OnActivate()
         {
+            column = new ShiftColumn(this);
             active = true;
             GameSettings.OnQuit += Quit;
             TimeOfDay.OnHourPassed += HourPassed;
@@ -58,10 +55,8 @@ namespace QoLInc
             arrivals = new Arrivals();
             pending = null;
             lastMinute = -1;
-            if (toggle != null)
-                Destroy(toggle.gameObject);
-            toggle = null;
-            shownTeam = null;
+            if (column != null)
+                column.Detach();
         }
 
         public override void Serialize(WriteDictionary data, GameReader.LoadMode mode)
@@ -113,10 +108,22 @@ namespace QoLInc
                 pending = null;
             }
 
-            if (enabledTeams.Count > 0 && SDateTime.Now().ToInt() != lastMinute)
+            TeamWindow window = HUD.Instance == null ? null : HUD.Instance.TeamWindow;
+            bool visible = window != null && window.Window.Shown;
+            if (enabledTeams.Count > 0 && (SDateTime.Now().ToInt() != lastMinute ||
+                (visible && HasWorkdayEdit())))
                 Sync();
-            if (HUD.Instance != null && HUD.Instance.TeamWindow != null && HUD.Instance.TeamWindow.Window.Shown)
-                UpdateToggle(HUD.Instance.TeamWindow);
+            if (visible)
+                column.Update(window.TeamList);
+        }
+
+        // The native Departure buttons and bulk edits work even while paused.
+        private bool HasWorkdayEdit()
+        {
+            foreach (Team team in GameSettings.Instance.sActorManager.Teams.Values)
+                if (IsSplit(team) && team.WorkHours != ShiftClock.Hours)
+                    return true;
+            return false;
         }
 
         private void HourPassed(object sender, EventArgs args)
@@ -132,60 +139,33 @@ namespace QoLInc
             arrivals.Sync(GameSettings.Instance.sActorManager, enabledTeams, lastMinute);
         }
 
-        private static Team Selection(TeamWindow window)
+        internal bool IsSplit(Team team)
         {
-            return window.TeamList.Selected.Count == 1 ? window.TeamList.GetFirstSelected<Team>() : null;
+            return enabledTeams.Contains(team.HR);
         }
 
-        private void UpdateToggle(TeamWindow window)
+        internal void SetSplit(Team team, bool split)
         {
-            if (toggle == null)
-            {
-                toggle = WindowManager.SpawnButton();
-                caption = toggle.GetComponentInChildren<Text>();
-                toggle.onClick.AddListener(ToggleSelected);
-                WindowManager.AddElementToElement(toggle.gameObject, window.Window.gameObject,
-                    new Rect(-458, 4, 180, 24), new Rect(1, 0, 0, 0));
-                shownTeam = null;
-            }
-            Team team = Selection(window);
-            if (team == null)
-            {
-                shownTeam = null;
-                toggle.gameObject.SetActive(false);
+            if (!Playing() || split == IsSplit(team))
                 return;
-            }
-            bool split = enabledTeams.Contains(team.HR);
-            bool available = split || team.WorkHours == ShiftClock.Hours;
-            if (shownTeam == team && shownStart == team.WorkStart && shownSplit == split &&
-                toggle.interactable == available)
-                return;
-            shownTeam = team;
-            shownStart = team.WorkStart;
-            shownSplit = split;
-            toggle.gameObject.SetActive(true);
-            toggle.interactable = available;
             if (split)
-                caption.text = string.Format("3 shifts: {0:00} / {1:00} / {2:00}", team.WorkStart,
-                    ShiftClock.StartHour(team.WorkStart, 1), ShiftClock.StartHour(team.WorkStart, 2));
-            else
-                caption.text = available ? "Enable 3 shifts" : "3 shifts need 8h";
-        }
-
-        private void ToggleSelected()
-        {
-            if (!Playing())
-                return;
-            Team team = Selection(HUD.Instance.TeamWindow);
-            if (team == null)
-                return;
-            if (!enabledTeams.Remove(team.HR))
             {
                 if (team.WorkHours != ShiftClock.Hours)
                     return;
                 enabledTeams.Add(team.HR);
             }
+            else
+                enabledTeams.Remove(team.HR);
             Sync();
+        }
+
+        internal void MoveArrival(Team team, int step)
+        {
+            if (!Playing())
+                return;
+            lastMinute = SDateTime.Now().ToInt();
+            arrivals.MoveStart(GameSettings.Instance.sActorManager, enabledTeams, lastMinute, team, step);
+            CalendarWindow.ScheduleRefresh = true;
         }
     }
 }

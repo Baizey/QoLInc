@@ -17,8 +17,9 @@ class HRManagement { }
 class Team
 {
     public HRManagement HR = new HRManagement();
-    public int WorkHours = 8;
     public int WorkStart = 8;
+    public int WorkEnd = 16;
+    public int WorkHours { get { return (WorkEnd - WorkStart + 24) % 24; } }
     public List<Actor> Members = new List<Actor>();
     public List<Actor> GetEmployeesDirect() { return Members; }
 }

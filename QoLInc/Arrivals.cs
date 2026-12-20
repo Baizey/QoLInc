@@ -2,27 +2,45 @@ using System.Collections.Generic;
 
 namespace QoLInc
 {
-    // Never change a team, active worker, car or employee trait. Only reschedule
-    // trips that are still in the game's waiting list.
+    // Shift edits never move employees between teams or interrupt active workers.
+    // Only reschedule trips that are still in the game's waiting list.
     internal class Arrivals
     {
         private HashSet<Actor> previous = new HashSet<Actor>();
         private HashSet<Actor> current = new HashSet<Actor>();
         private Dictionary<uint, int> held = new Dictionary<uint, int>();
         private Dictionary<uint, int> nextHeld = new Dictionary<uint, int>();
+        private Dictionary<uint, int> deferred = new Dictionary<uint, int>();
         private readonly List<KeyValuePair<Actor, int>> trips = new List<KeyValuePair<Actor, int>>();
 
         public void Save(WriteDictionary data)
         {
             data["Carpools"] = new Dictionary<uint, int>(held);
+            data["Deferred"] = new Dictionary<uint, int>(deferred);
         }
 
         public void Load(WriteDictionary data)
         {
             held = new Dictionary<uint, int>(data.Get("Carpools", new Dictionary<uint, int>()));
+            deferred = new Dictionary<uint, int>(data.Get("Deferred", new Dictionary<uint, int>()));
+        }
+
+        public void MoveStart(ActorManager manager, HashSet<HRManagement> enabled, int now, Team team, int step)
+        {
+            // ChangeWorkStart offsets every queued trip by the raw clock delta
+            // (00 -> 23 adds 23 hours). Rephase only regular trips instead.
+            int oldStart = team.WorkStart;
+            team.WorkStart = (oldStart + step + 24) % 24;
+            team.WorkEnd = ShiftClock.StartHour(team.WorkStart, 1);
+            Sync(manager, enabled, now, team, oldStart);
         }
 
         public void Sync(ActorManager manager, HashSet<HRManagement> enabled, int now)
+        {
+            Sync(manager, enabled, now, null, 0);
+        }
+
+        private void Sync(ActorManager manager, HashSet<HRManagement> enabled, int now, Team moved, int oldStart)
         {
             current.Clear();
             nextHeld.Clear();
@@ -33,7 +51,7 @@ namespace QoLInc
                 bool split = team.WorkHours == ShiftClock.Hours;
                 if (!split)
                     enabled.Remove(team.HR);
-                PlanTeam(manager, team, now, split);
+                PlanTeam(manager, team, now, split, team == moved ? oldStart : team.WorkStart);
             }
 
             // Vanilla preserves the old arrival offset even on team transfer.
@@ -44,7 +62,7 @@ namespace QoLInc
                 Team team = actor.GetTeam();
                 if (team != null)
                 {
-                    int next = Plan(manager, actor, now, team.WorkStart, 0);
+                    int next = Plan(manager, actor, now, team.WorkStart, team.WorkStart, 0);
                     if (next >= 0)
                         Queue(manager, actor, next);
                 }
@@ -57,7 +75,7 @@ namespace QoLInc
             nextHeld = oldHeld;
         }
 
-        private void PlanTeam(ActorManager manager, Team team, int now, bool split)
+        private void PlanTeam(ActorManager manager, Team team, int now, bool split, int sourceStart)
         {
             trips.Clear();
             int first = int.MaxValue;
@@ -68,7 +86,7 @@ namespace QoLInc
                 if (actor == null)
                     continue;
                 current.Add(actor);
-                int next = Plan(manager, actor, now, team.WorkStart, split ? i : 0);
+                int next = Plan(manager, actor, now, sourceStart, team.WorkStart, split ? i : 0);
                 if (next < 0)
                     continue;
                 trips.Add(new KeyValuePair<Actor, int>(actor, next));
@@ -86,7 +104,7 @@ namespace QoLInc
             }
         }
 
-        private int Plan(ActorManager manager, Actor actor, int now, int start, int index)
+        private int Plan(ActorManager manager, Actor actor, int now, int sourceStart, int start, int index)
         {
             if (actor.AItype != AI.AIType.Employee || actor.isActiveAndEnabled ||
                 actor.SpecialState != Actor.HomeState.Default || actor.TakingCourses ||
@@ -98,12 +116,25 @@ namespace QoLInc
                 return -1;
             int queued = arrival.Value.ToInt();
             int offset;
-            if (held.TryGetValue(actor.DID, out offset) && offset == queued - start * 60 &&
+            if (held.TryGetValue(actor.DID, out offset) && offset == queued - sourceStart * 60 &&
                 queued - now >= ShiftClock.Day)
                 queued -= ShiftClock.Day;
-            if (ShiftClock.DeferredByGame(actor.DespawnTime.ToInt(), queued, start))
+            // An extra day off may resemble a normal shift after a clock edit.
+            // Protect that exact trip until vanilla schedules a different one.
+            int protectedTrip;
+            if (deferred.TryGetValue(actor.DID, out protectedTrip))
+            {
+                if (protectedTrip == queued)
+                    return -1;
+                deferred.Remove(actor.DID);
+            }
+            if (ShiftClock.DeferredByGame(actor.DespawnTime.ToInt(), queued, sourceStart) ||
+                queued - now > ShiftClock.Day)
+            {
+                deferred[actor.DID] = queued;
                 return -1;
-            return ShiftClock.Retime(now, queued, start, index);
+            }
+            return ShiftClock.Retime(now, queued, sourceStart, start, index);
         }
 
         private static void Queue(ActorManager manager, Actor actor, int next)
