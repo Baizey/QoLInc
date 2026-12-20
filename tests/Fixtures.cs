@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-// Only the state used by Arrivals. These fixtures never load Unity or a save.
+// Only the state used by the schedulers. Never load Unity or a save.
 class WriteDictionary : Dictionary<string, object>
 {
     public T Get<T>(string key, T fallback) { return ContainsKey(key) ? (T)this[key] : fallback; }
@@ -9,6 +9,17 @@ class WriteDictionary : Dictionary<string, object>
 struct SDateTime
 {
     private int minutes;
+    public int Minute { get { return minutes % 60; } }
+    public int Hour { get { return minutes / 60 % 24; } }
+    public int Day { get { return minutes / 1440; } }
+    public int Month { get { return 0; } }
+    public int Year { get { return 0; } }
+    public SDateTime(int minute, int hour, int day, int month, int year)
+    {
+        minutes = day * 1440 + hour * 60 + minute;
+    }
+    public static int Clock = 10 * 60;
+    public static SDateTime Now() { return FromInt(Clock); }
     public int ToInt() { return minutes; }
     public static SDateTime FromInt(int time) { return new SDateTime { minutes = time }; }
 }
@@ -24,7 +35,7 @@ class Team
     public List<Actor> GetEmployeesDirect() { return Members; }
 }
 
-class AI { public enum AIType { Employee, Robot } }
+class AI { public enum AIType { Employee, Robot, Cleaning, IT, Cook, Courier, Receptionist, Janitor, Security } }
 class Employee { public bool Dismissed = false; }
 class Actor
 {
@@ -37,6 +48,13 @@ class Actor
     public bool isActiveAndEnabled;
     public bool TakingCourses;
     public AI.AIType AItype;
+    public bool OnCall;
+    public int StaffOn, StaffOff;
+    public float Salary;
+    public HashSet<string> AssignedRoomGroups = new HashSet<string>();
+    public float GetMonthlySalary() { return Salary; }
+    public static int GetStaffHours(AI.AIType type) { return type == AI.AIType.Security ? 8 : 4; }
+    public int GetStaffHours() { return GetStaffHours(AItype); }
     public HomeState SpecialState;
 }
 
@@ -46,14 +64,23 @@ class ActorManager
     public HashSet<Actor> ReadyForBus = new HashSet<Actor>();
     public Dictionary<Actor, int> Travel = new Dictionary<Actor, int>();
     public int Writes;
+    public List<Actor> Staff = new List<Actor>();
+    public Dictionary<Actor, SDateTime> Awaiting = new Dictionary<Actor, SDateTime>();
+    public Dictionary<Actor, SDateTime> GetAwaitingDict() { return Awaiting; }
 
     public SDateTime? GetArriveTime(Actor actor)
     {
+        if (Awaiting.ContainsKey(actor)) return Awaiting[actor];
         return Travel.ContainsKey(actor) ? SDateTime.FromInt(Travel[actor]) : (SDateTime?)null;
     }
 
     public void AddToAwaiting(Actor actor, SDateTime time, bool replace)
     {
+        if (replace && Awaiting.ContainsKey(actor))
+        {
+            Awaiting[actor] = time;
+            return;
+        }
         if (!replace || !Travel.ContainsKey(actor))
             throw new System.Exception("Unexpected new trip");
         Travel[actor] = time.ToInt();
