@@ -22,6 +22,18 @@ namespace QoLInc
             return (teamStart + (index % 3) * Hours) % 24;
         }
 
+        public static string Preview(int teamStart, int count)
+        {
+            string[] lines = new string[3];
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int size = (count + 2 - i) / 3;
+                lines[i] = string.Format("{0:00}:00 – {1:00}:00    {2} {3}", StartHour(teamStart, i),
+                    StartHour(teamStart, i + 1), size, size == 1 ? "employee" : "employees");
+            }
+            return string.Join("\n", lines);
+        }
+
         public static bool DeferredByGame(int left, int queued, int teamStart)
         {
             // A new night shift can be more than a day after yesterday's
@@ -30,11 +42,11 @@ namespace QoLInc
             return left > 0 && queued - left > Day && lead <= 4 * 60;
         }
 
-        public static int Retime(int now, int queued, int teamStart, int index)
+        public static int Retime(int now, int queued, int sourceStart, int teamStart, int index)
         {
             // Vanilla schedules travel up to four hours before work. The queue
             // may already contain one of our shifts, including after a reload.
-            int lead = (teamStart * 60 - queued % Shift + Shift) % Shift;
+            int lead = (sourceStart * 60 - queued % Shift + Shift) % Shift;
             if (lead > 4 * 60 || queued - now > Day || now - queued > 4 * 60)
                 return queued;
 
