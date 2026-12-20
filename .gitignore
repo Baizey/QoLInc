@@ -1,0 +1,8 @@
+# Only Workshop source belongs in the distribution directory.
+*.dll
+*.pdb
+*.mdb
+bin/
+obj/
+.idea/
+.vs/
