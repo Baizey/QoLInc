@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+managed="${1:-$HOME/.local/share/Steam/steamapps/common/Software Inc/Software Inc_Data/Managed}"
+if [[ ! -f "$managed/Assembly-CSharp.dll" ]]; then
+    echo 'Usage: bash check.sh "/path/to/Software Inc_Data/Managed"' >&2
+    exit 1
+fi
+mkdir -p "$HOME/pi-tmp"
+work=$(mktemp -d "$HOME/pi-tmp/qolinc-check.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+export TMPDIR="$work" DOTNET_CLI_HOME="$work" DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+sdk=$(dotnet --list-sdks | tail -1 | awk '{gsub(/[][]/,"",$2);print $2"/"$1}')
+compiler=(dotnet "$sdk/Roslyn/bincore/csc.dll" -nologo -nostdlib -langversion:3 -warnaserror)
+base=("-r:$managed/mscorlib.dll" "-r:$managed/System.dll" "-r:$managed/System.Core.dll")
+refs=()
+for lib in Assembly-CSharp Assembly-CSharp-firstpass UnityEngine UnityEngine.CoreModule \
+           UnityEngine.UI UnityEngine.UIModule UnityEngine.TextRenderingModule; do
+    refs+=("-r:$managed/$lib.dll")
+done
+"${compiler[@]}" "${base[@]}" "${refs[@]}" -target:library -out:"$work/QoLInc.dll" QoLInc/*.cs
+printf 'Game API compile passed.\n'
+"${compiler[@]}" "${base[@]}" -out:"$work/tests.exe" QoLInc/ShiftClock.cs QoLInc/Arrivals.cs tests/*.cs
+dotnet exec --runtimeconfig "$sdk/dotnet.runtimeconfig.json" "$work/tests.exe"
