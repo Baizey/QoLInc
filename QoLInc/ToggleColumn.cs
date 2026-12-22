@@ -5,7 +5,9 @@ namespace QoLInc
 {
     // Use the native checkbox and click routing. Rows are pooled, so resolve
     // their subjects again after sorting, filtering and scrolling.
-    internal abstract class ToggleColumn<T> where T : class
+    // The game's Mono runtime rejects access to the private cell array on
+    // a generic base class. Only the native column registration needs T.
+    internal abstract class ToggleColumn
     {
         private GUIListView list;
         private GUIColumn column;
@@ -27,7 +29,7 @@ namespace QoLInc
             for (int i = 0; i < cells.Length && scroll + i < list.ActualItems.Count; i++)
             {
                 GUIListItem item = column.Items[i];
-                T row = list.ActualItems[scroll + i] as T;
+                object row = list.ActualItems[scroll + i];
                 if (!item.gameObject.activeSelf || row == null)
                     continue;
                 if (cells[i] == null || cells[i].Item != item)
@@ -39,8 +41,8 @@ namespace QoLInc
         protected abstract void Attach(GUIListView table);
         protected abstract Cell CreateCell(GUIListItem item);
 
-        protected void Add(string key, string header, float width, GUIColumn after,
-            Func<T, bool> read, Action<T, bool> write, string title, string description)
+        protected void Add<T>(string key, string header, float width, GUIColumn after,
+            Func<T, bool> read, Action<T, bool> write, string title, string description) where T : class
         {
             list.AddColumn(new GUIListView.ColumnDefinition<T>(header, read, true, width, write));
             column = list.GUIColumns[list.GUIColumns.Count - 1];
@@ -99,7 +101,7 @@ namespace QoLInc
                 toggle = item.GetComponentInChildren<Toggle>();
             }
 
-            public abstract void Bind(T row);
+            public abstract void Bind(object row);
 
             protected void Show(bool value, bool allowed, string title, string description)
             {

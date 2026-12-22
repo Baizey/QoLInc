@@ -1,6 +1,6 @@
 namespace QoLInc
 {
-    internal class PatchColumn : ToggleColumn<SoftwareProduct>
+    internal class PatchColumn : ToggleColumn
     {
         private const string Description = "Use the support teams to fix verified bugs and release patches.";
         private readonly PatchQueue queue;
@@ -13,7 +13,7 @@ namespace QoLInc
         protected override void Attach(GUIListView table)
         {
             // ProductWindow switches tabs by column name prefix.
-            Add("ProductQoLIncPatches", "Auto patch", 94f, table["ProductName"],
+            Add<SoftwareProduct>("ProductQoLIncPatches", "Auto patch", 94f, table["ProductName"],
                 queue.Enabled, queue.SetEnabled, "Auto patch", Description);
         }
 
@@ -33,8 +33,11 @@ namespace QoLInc
                 this.queue = queue;
             }
 
-            public override void Bind(SoftwareProduct product)
+            public override void Bind(object row)
             {
+                SoftwareProduct product = row as SoftwareProduct;
+                if (product == null)
+                    return;
                 bool allowed = queue.Available(product);
                 bool value = queue.Enabled(product);
                 if (available == allowed && enabled == value)
