@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { connect, modelIds } from "./provider.mjs";
 import { emergencyCallLimit } from "./executive.mjs";
+import { concurrentExecutives } from "./meeting.mjs";
 import { runMailbox } from "./mailbox.mjs";
 
 const { values } = parseArgs({ options: {
@@ -17,7 +18,7 @@ if (!values.game || !modelIds().includes(values.model) || !/^(?:[1-9]|1[0-2])$/.
 }
 const stop = new AbortController();
 for (const name of ["SIGINT", "SIGTERM"]) process.once(name, () => stop.abort());
-console.log(`ChatGPT plan · ${values.model} · up to ${values.rounds} monthly meetings, 6 executives.`);
+console.log(`ChatGPT plan · ${values.model} · up to ${values.rounds} monthly meetings, ${concurrentExecutives} executives at a time.`);
 console.log(`Aim: 3 calls per executive per meeting. Emergency cutoff: ${emergencyCallLimit}.`);
 console.log("Selected company and market data go to OpenAI only after in-game confirmation.");
 if (values.record) console.log("Local recording enabled: briefings, reports, plans, public minutes, orders and game receipts.");

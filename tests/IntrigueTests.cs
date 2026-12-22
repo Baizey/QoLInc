@@ -325,8 +325,55 @@ partial class IntrigueTests
         Check(council.Receive(game, Date(1), reply) == null, "Receipt replay");
     }
 
+    void WholeRoster()
+    {
+        SimulatedCompany first = Rival(2, 20);
+        council.Selected.Add(first, first.LeadDesigner);
+        string[] orders = new string[73];
+        for (int i = 0; i < orders.Length; i++)
+        {
+            if (i > 0) Rival((uint)(i + 2), 20);
+            orders[i] = Order((i + 2) + " hold 0 0");
+        }
+        Rival(80, 20).Bankrupt = true;
+        Rival(81, 20).Subsidiary = true;
+        Rival(82, 20).LeadDesigner = null;
+        Rival(83, 20).Player = true;
+        Rival(84, 20).TakeOver = Date(2);
+        council.AddAll(game);
+        Check(council.Selected.Count == orders.Length && !council.Enabled() && council.Pending == null,
+            "Bulk selection missed a page, included a protected rival or started inference");
+        council.ClearSelection();
+        Check(council.Selected.Count == 0, "Could not clear a full roster");
+        council.AddAll(game);
+        first.LeadDesigner = new Employee { Name = "Replacement" };
+        SimulatedCompany departed = Rival(85, 20);
+        council.AddAll(game);
+        first.LeadDesigner = new Employee { Name = "Successor" };
+        game.simulation.Companies.Remove(departed.ID);
+        council.RefreshDraft(game);
+        Check(!council.Selected.ContainsKey(first) && council.Selected.Count == orders.Length - 1,
+            "Draft selected successor or counted departed firm");
+        council.AddAll(game);
+        SimulatedCompany late = Rival(86, 20);
+        council.Start(game, Date(0), Session + ":record");
+        council.ClearSelection();
+        council.AddAll(game);
+        Check(!council.Selected.ContainsKey(late) && council.Selected.Count == orders.Length &&
+            council.Pending.TimeoutSeconds == 1445, "Roster changed after selection or did not account for queued executives");
+        Check(council.Pending.Parse(Meeting.Encode(String.Join("\n", orders, 0, 6))) == null, "Partial roster accepted");
+        string receipt = council.Receive(game, Date(0), Reply(String.Join("\n", orders)));
+        Check(ReadField(receipt.Split(':')[4]).TrimEnd().Split('\n').Length == orders.Length &&
+            council.History.Count == orders.Length, "Incomplete full-roster meeting");
+        first.LeadDesigner = new Employee { Name = "Another successor" };
+        council.RefreshDraft(game);
+        council.Begin(game, Date(1));
+        Check(!council.Enabled() && council.Pending == null && council.Selected.Count == 0, "Bulk selection followed a successor");
+    }
+
     public static void Run()
     {
+        new IntrigueTests().WholeRoster();
         new IntrigueTests().Receipts();
         new IntrigueTests().LongTermPlans();
         new IntrigueTests().MemorySafety();

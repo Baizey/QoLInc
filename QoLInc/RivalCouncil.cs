@@ -5,7 +5,6 @@ namespace QoLInc
 {
     internal class RivalCouncil
     {
-        public const int Limit = 6;
         public readonly Dictionary<SimulatedCompany, Employee> Selected = new Dictionary<SimulatedCompany, Employee>();
         public List<string> History = new List<string>();
         public string Status = "Select rivals · Start the Codex companion";
@@ -72,6 +71,32 @@ namespace QoLInc
             return list;
         }
 
+        // A snapshot, not a standing invitation to new firms or successors.
+        public void AddAll(GameSettings game)
+        {
+            if (Enabled() || !Available(game)) return;
+            Selected.Clear();
+            foreach (Executive actor in Executives(game)) Selected.Add(actor.Company, actor.Lead);
+        }
+
+        public bool IsSelected(Executive actor)
+        {
+            Employee lead;
+            return Selected.TryGetValue(actor.Company, out lead) && lead == actor.Lead;
+        }
+
+        public void RefreshDraft(GameSettings game)
+        {
+            if (Enabled() || !Available(game)) return;
+            foreach (SimulatedCompany company in new List<SimulatedCompany>(Selected.Keys))
+                if (!Eligible(game, company) || company.LeadDesigner != Selected[company]) Selected.Remove(company);
+        }
+
+        public void ClearSelection()
+        {
+            if (!Enabled()) Selected.Clear();
+        }
+
         public BoardRecord RecordFor(Executive actor)
         {
             BoardRecord record;
@@ -91,7 +116,7 @@ namespace QoLInc
 
         public void Start(GameSettings game, SDateTime now, string greeting)
         {
-            if (Enabled() || !Available(game) || Selected.Count == 0 || Selected.Count > Limit) return;
+            if (Enabled() || !Available(game) || Selected.Count == 0) return;
             string[] parts = (greeting ?? "").Split(':');
             if (parts.Length != 2 || parts[0].Length != 32 || (parts[1] != "ready" && parts[1] != "record"))
             {
@@ -109,12 +134,10 @@ namespace QoLInc
             int month = Month(now);
             if (!Enabled() || month <= lastMonth) return;
             if (!Available(game) || Pending != null) { Stop("Meeting expired"); return; }
-            List<Executive> participants = Executives(game).FindAll(delegate(Executive actor) {
-                Employee lead;
-                return Selected.TryGetValue(actor.Company, out lead) && lead == actor.Lead;
-            });
+            List<Executive> participants = Executives(game).FindAll(IsSelected);
             if (participants.Count != Selected.Count) { Stop("Rivals changed · Reselect executives"); Selected.Clear(); return; }
             Pending = new Meeting(this, game, now, participants, session);
+            if (Pending.Request.Length > 8 * 1024 * 1024) { Stop("Meeting too large · Select fewer rivals"); return; }
             Status = "Codex · Waiting for " + participants.Count + " executives";
         }
 
@@ -144,6 +167,8 @@ namespace QoLInc
                 if (decision.Kind == "error") failed = true;
                 Apply(game, now, decision);
             }
+            int keep = Math.Max(64, decisions.Count);
+            if (History.Count > keep) History.RemoveRange(keep, History.Count - keep);
             if (decisions.Exists(d => d.Actor.Company.LeadDesigner != d.Actor.Lead))
             {
                 Selected.Clear();
@@ -184,7 +209,6 @@ namespace QoLInc
             order.Result = order.Kind == "error" ? "Codex unavailable" : action ?? "Rejected · unavailable or changed";
             History.Insert(0, (now.Month + 1).ToString("00") + "/" + now.RealYear + "    " + company.Name + " · " +
                 actor.Lead.FullName + " · " + order.Result + "\n" + order.Note);
-            if (History.Count > 64) History.RemoveAt(64);
         }
     }
 }

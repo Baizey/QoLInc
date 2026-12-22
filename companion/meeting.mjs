@@ -1,6 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import { decide, planLimits, validLine } from "./executive.mjs";
 
+export const concurrentExecutives = 6;
 const encode = s => Buffer.from(s).toString("base64");
 function text(s) {
   const bytes = Buffer.from(s, "base64");
@@ -52,7 +53,7 @@ function receipt(line) {
         (cash === "") !== (status === "skipped")) throw new Error("Invalid meeting result");
     return { actorId: uint(actor), status, detail: text(detail), cash: cash === "" ? null : number(cash) };
   });
-  if (results.length > 6 || new Set(results.map(r => r.actorId)).size !== results.length)
+  if (new Set(results.map(r => r.actorId)).size !== results.length)
     throw new Error("Invalid receipt roster");
   return { receiptFor, results, last: mode === "last" };
 }
@@ -61,7 +62,7 @@ function receipt(line) {
 export function request(settings, session) {
   const line = /^\[IntrigueRequest\]\r?\n([^\r\n]+)\r?\n/m.exec(settings)?.[1];
   if (!line || !line.startsWith(session + ":")) return null;
-  if (line.length > 1024 * 1024) throw new Error("Oversized meeting envelope");
+  if (line.length > 8 * 1024 * 1024) throw new Error("Oversized meeting envelope");
   if (/^[a-f0-9]{32}:[a-f0-9]{32}:receipt:(more|last):[A-Za-z0-9+/]+=*$/.test(line)) return receipt(line);
   if (!/^[a-f0-9]{32}:[a-f0-9]{32}:[A-Za-z0-9+/]+=*$/.test(line)) throw new Error("Invalid meeting envelope");
   const [, id, payload] = line.split(":");
@@ -133,7 +134,7 @@ export function request(settings, session) {
     else throw new Error("Invalid market record");
   }
   const ids = new Set(snapshot.actors.map(actor => actor.id));
-  if (!snapshot.month || !ids.size || ids.size > 6 || ids.size !== snapshot.actors.length)
+  if (!snapshot.month || !ids.size || ids.size !== snapshot.actors.length)
     throw new Error("Invalid meeting roster");
   for (const rows of [snapshot.continuity, snapshot.holdings, snapshot.markets, snapshot.releases, snapshot.projects, snapshot.opportunities,
     snapshot.financials, snapshot.ledger, snapshot.launches, snapshot.campaigns, snapshot.research, snapshot.staff, snapshot.candidates]) {
@@ -148,10 +149,15 @@ export function request(settings, session) {
 export async function convene(snapshot, complete, signal, record = false) {
   let failed = false;
   const turns = record ? snapshot.actors.map(() => ({ reports: [], order: null })) : undefined;
-  const rows = await Promise.all(snapshot.actors.map(async (actor, index) => {
+  const rows = new Array(snapshot.actors.length);
+  async function run(actor, index) {
     const trace = turns?.[index];
     try {
-      const order = await decide(snapshot, actor, complete, signal, trace);
+      // Queueing time does not consume this executive's deadline. Stop still
+      // applies to both the active conversations and everyone waiting.
+      const timeout = AbortSignal.timeout(110_000);
+      const turnSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      const order = await decide(snapshot, actor, complete, turnSignal, trace);
       if (trace) trace.order = order;
       return [actor.id, order.kind, order.target, order.amount, encode(order.note),
         encode(order.strategy), encode(order.checkpoint), encode(order.lessons)].join("\t");
@@ -160,6 +166,16 @@ export async function convene(snapshot, complete, signal, record = false) {
       failed = true;
       return [actor.id, "error", 0, 0, encode("No valid decision returned."), "", "", ""].join("\t");
     }
-  }));
+  }
+  let next = 0;
+  async function worker() {
+    while (next < rows.length && !signal?.aborted) {
+      const index = next++;
+      rows[index] = await run(snapshot.actors[index], index);
+    }
+  }
+  // Preserve roster order for conflicting game actions, regardless of latency.
+  await Promise.all(Array.from({ length: Math.min(concurrentExecutives, rows.length) }, worker));
+  if (signal?.aborted) return null; // No partial result or journal after Stop.
   return { failed, payload: encode(rows.join("\n")), turns };
 }

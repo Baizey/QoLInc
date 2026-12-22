@@ -63,6 +63,22 @@ test("exclusive private JSONL records only game fields, with a durable proposals
   ]);
 });
 
+test("streamed replay handles a large multi-chunk event and rejects invalid UTF-8", async t => {
+  const path = await scratch(t);
+  const item = turn(1);
+  item.reports[0].data[0].holder = "東".repeat(50000);
+  const log = await openJournal(path, model, "game");
+  try {
+    await log.proposals(first, [item]);
+    await log.receipt(first, [result(1)]);
+  } finally { await log.close(); }
+  assert.match(replay(path), /APPLIED/);
+  const data = await readFile(path);
+  data[data.indexOf("東")] = 0xff;
+  await writeFile(path, data);
+  assert.match(replay(path, 1), /valid v1 journal/);
+});
+
 test("pairs receipts and later observations by actor, not array order or temporary target", async t => {
   const path = await scratch(t);
   const log = await openJournal(path, model, "rehearsal");

@@ -77,7 +77,7 @@ namespace QoLInc
             bool pending = council.Pending != null;
             if (posted == pending && clearAt == 0) return;
             posted = pending;
-            if (pending) deadline = Time.realtimeSinceStartup + 125f;
+            if (pending) deadline = Time.realtimeSinceStartup + council.Pending.TimeoutSeconds;
             clearAt = receipt == null ? 0 : Time.realtimeSinceStartup + 5f;
             SaveSetting(Mailbox, pending ? council.Pending.Request : receipt ?? "idle");
         }
