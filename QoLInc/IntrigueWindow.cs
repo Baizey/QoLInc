@@ -9,6 +9,9 @@ namespace QoLInc
     {
         private const int PageSize = 8;
         private readonly RivalCouncil council;
+        private readonly Action change;
+        private readonly Button[] select = new Button[PageSize];
+        private readonly Executive[] bound = new Executive[PageSize];
         private readonly Text[] people = new Text[PageSize];
         private readonly Text[] actions = new Text[PageSize];
         private readonly Image[] stripes = new Image[PageSize];
@@ -20,8 +23,9 @@ namespace QoLInc
         private Vector2 size;
         private float refreshAt;
 
-        public IntrigueWindow(RivalCouncil council)
+        public IntrigueWindow(RivalCouncil council, Action change)
         {
+            this.change = change;
             this.council = council;
         }
 
@@ -49,7 +53,7 @@ namespace QoLInc
                 else { history = !history; page = 0; }
                 Refresh();
             }, 10, 112);
-            toggle = Button("Enable", Toggle, 130, 126);
+            toggle = Button("Start Codex", Toggle, 130, 126);
             status = ManagerUI.Label(panel.gameObject, 14, TextAnchor.MiddleLeft);
             for (int i = 0; i < PageSize; i++)
             {
@@ -68,9 +72,9 @@ namespace QoLInc
         private void Toggle()
         {
             if (!Visible() || !QoLMeta.Playing() || !RivalCouncil.Available(GameSettings.Instance)) return;
-            if (confirm || council.Enabled)
+            if (confirm || council.Enabled())
             {
-                council.Enabled = !council.Enabled;
+                change();
                 confirm = false;
             }
             else confirm = true;
@@ -86,37 +90,55 @@ namespace QoLInc
         public override void Update()
         {
             if (!window.IsCollapsed && (size != panel.rect.size || month != Month() ||
-                (!history && Time.unscaledTime >= refreshAt))) Refresh();
+                Time.unscaledTime >= refreshAt)) Refresh();
         }
 
-        private static int Compare(BoardPlan left, BoardPlan right)
+        private static int Compare(Executive left, Executive right)
         {
-            int deals = (right.Deal != null).CompareTo(left.Deal != null);
-            if (deals != 0) return deals;
-            int stores = (right.Lead.Company.Distribution != null).CompareTo(left.Lead.Company.Distribution != null);
+            int stores = (right.Store != null).CompareTo(left.Store != null);
             if (stores != 0) return stores;
-            return right.Lead.Company.Money.CompareTo(left.Lead.Company.Money);
+            int cash = right.Company.Money.CompareTo(left.Company.Money);
+            return cash != 0 ? cash : left.Company.ID.CompareTo(right.Company.ID);
         }
 
-        private static string Decision(BoardPlan plan)
+        private void Bind(int i, Executive actor, float height)
         {
-            string action = plan.Pricing();
-            if (plan.Deal != null) action += (action == "" ? "" : "\n") + "Buy " + plan.Purchase();
-            if (action == "") action = "Hold · " + plan.Lead.Company.Money.Currency() + " cash";
-            return action;
+            SimulatedCompany company = actor.Company;
+            if (bound[i] == null || bound[i].Company != company || bound[i].Lead != actor.Lead)
+            {
+                // Never rebind an in-flight pointer press to another executive.
+                if (select[i] != null) UnityEngine.Object.Destroy(select[i].gameObject);
+                bound[i] = actor;
+                select[i] = ManagerUI.Button(stripes[i].gameObject, "Add", delegate {
+                    if (council.Enabled() || confirm || !Visible()) return;
+                    if (!council.Selected.Remove(company) && council.Selected.Count < RivalCouncil.Limit)
+                        council.Selected.Add(company, actor.Lead);
+                    Refresh();
+                });
+            }
+            bool chosen = council.Selected.ContainsKey(company);
+            select[i].gameObject.SetActive(true);
+            select[i].interactable = !council.Enabled() && !confirm && (chosen || council.Selected.Count < RivalCouncil.Limit);
+            select[i].GetComponentInChildren<Text>().text = chosen ? "Selected" : "Add";
+            ManagerUI.Place(select[i], size.x - 124, (height - 28) / 2, 94, 26);
+            people[i].text = company.Name + " · " + actor.Lead.FullName + "\n" +
+                String.Join(" · ", actor.Lead.PersonalityTraits ?? new string[0]);
+            actions[i].text = company.Money.Currency() + " cash · " + actor.Lead.Creativity.ToString("P0") + " creativity" +
+                (actor.Store == null ? "" : " · " + actor.Store.GetCut().ToString("P1") + " fee") + "\n" + council.Memory(actor);
         }
 
         private void Refresh()
         {
             size = panel.rect.size;
             month = Month();
-            refreshAt = Time.unscaledTime + 5f;
+            refreshAt = Time.unscaledTime + 1f;
             mode.GetComponentInChildren<Text>().text = confirm ? "Cancel" : history ? "Executives" : "Activity";
-            toggle.GetComponentInChildren<Text>().text = council.Enabled ? "Disable" : confirm ? "Confirm" : "Enable";
-            ManagerUI.Place(status, 268, 10, size.x - 278, 28);
-            status.text = confirm ? "Rivals may trade shares and change fees on your deals. Disabling won’t undo changes." :
-                (council.Enabled ? "Active" : "Off") + (history ? "   ·   Recent decisions" : "   ·   Next month’s plans (preview)");
-            List<BoardPlan> plans = history ? null : council.Preview(GameSettings.Instance, month + 1);
+            toggle.GetComponentInChildren<Text>().text = council.Enabled() ? "Stop Codex" : confirm ? "Confirm" : "Start Codex";
+            toggle.interactable = council.Enabled() || council.Selected.Count > 0;
+            ManagerUI.Place(status, 268, 3, size.x - 278, 40);
+            status.text = confirm ? "Send company, executive and market data to OpenAI monthly using your ChatGPT plan?\nShare trades and fee changes on existing deals persist after stopping." :
+                council.Selected.Count + "/" + RivalCouncil.Limit + " selected    ·    " + council.Status;
+            List<Executive> plans = history ? null : RivalCouncil.Executives(GameSettings.Instance);
             if (!history) plans.Sort(Compare);
             int count = history ? council.History.Count : plans.Count;
             int total = Math.Max(1, (count + PageSize - 1) / PageSize);
@@ -134,17 +156,13 @@ namespace QoLInc
                 float split = history || empty ? size.x - 20 : size.x * .41f;
                 ManagerUI.Place(people[i], 8, 0, split - 16, height - 2);
                 actions[i].gameObject.SetActive(!history && !empty);
+                if (select[i] != null) select[i].gameObject.SetActive(false);
                 if (empty) people[i].text = history ? "No decisions recorded yet." : "No independent rivals.";
                 else if (history) people[i].text = council.History[index];
                 else
                 {
-                    BoardPlan plan = plans[index];
-                    Executive lead = plan.Lead;
-                    people[i].text = lead.Company.Name + " · " + lead.Company.LeadDesigner.FullName + "\n" +
-                        lead.Style + (lead.Scout ? " · Talent scout" : " · Audience first") +
-                        (lead.Stubborn ? " · Stubborn" : "");
-                    ManagerUI.Place(actions[i], split, 0, size.x - split - 28, height - 2);
-                    actions[i].text = Decision(plan);
+                    ManagerUI.Place(actions[i], split, 0, size.x - split - 132, height - 2);
+                    Bind(i, plans[index], height);
                 }
             }
             float mid = size.x / 2;
