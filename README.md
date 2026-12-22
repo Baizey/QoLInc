@@ -1,6 +1,6 @@
-# QoLInc — shifts and staff coverage for Software Inc.
+# QoLInc — shifts, staff coverage and bug fixes for Software Inc.
 
-Experimental single-player code mod. Split a native team into three shifts under one leader, or plan permanent staff coverage by room group. Both features are opt-in.
+Experimental single-player code mod. Split a team into three shifts, plan permanent staff coverage by room group or automate bug-fix updates. Each feature is opt-in.
 
 **Status:** source compiles against Steam build 24837201. Queue tests use a simulation, not a running game. The in-game UI, save round trip, Workshop loader and actual employee attendance still need playtesting. Use a copy of a save.
 
@@ -10,6 +10,7 @@ Experimental single-player code mod. Split a native team into three shifts under
 2. Start the game, review the source prompt and enable **QoLInc** in Options → Mods.
 3. In **Manage Teams**, check **Shifts** after **Departure** for any eight-hour team. Hover over the checkbox to see hours and roster counts. No row selection is required. Uncheck it to return to a single schedule.
 4. In **Manage Staff**, click **Coverage** beside **Schedule**. In narrow windows it appears one row lower, opposite **Permanent**. Select anyone you want to protect before opening the planner.
+5. In **Your releases**, start support for a product and check **Auto patch** beside its name. Assign teams that can both handle tickets and program fixes.
 
 For a standard Linux Steam installation, from this checkout:
 
@@ -18,6 +19,15 @@ game="$HOME/.local/share/Steam/steamapps/common/Software Inc"
 mkdir -p "$game/DLLMods/QoLInc"
 cp QoLInc/*.cs "$game/DLLMods/QoLInc/"
 ```
+
+## Auto patch
+
+Once per game hour, QoLInc checks for verified bugs that still need fixing. It starts a normal, visible update with the current support teams. Programmers do the work. Once they catch up with all verified bugs, QoLInc releases the update. Support continues. No tech upgrades or Project Management leader are required.
+
+- Only your own unarchived products with independent support are eligible. Deals, outsourced support and products with manager-controlled updates are excluded. Existing manual updates block new patches and are never released by the mod.
+- Pausing support stops automatic starts and releases, not work on an existing update. Pause the update itself to stop that work.
+- Uncheck **Auto patch** to take over an existing update. Cancelling or releasing an automatic update yourself turns automation off at the next check. Ending support also stops automation.
+- Opt-ins and in-flight patch IDs are saved using built-in types. Removing the mod leaves any open updates under manual control.
 
 ## Staff coverage
 
@@ -43,6 +53,8 @@ The mod adjusts queued trips, not people at work or already on the bus. The game
 ## Validation
 
 Run `bash check.sh` with Bash and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the Workshop source in C# 3 mode against the installed assemblies and runs the schedulers against test doubles. No game files are distributed or modified.
+
+For auto patch, use a duplicate save with two supported products. Enable one, sort the list and switch tabs. Verify that only the checked product gets an update, with the right teams and no tech changes. Save and reload mid-patch. Check that release waits for completed fixes, leaves support running and does not create duplicates. Try opting out during the next update, then load without the mod.
 
 For staff, test in a duplicate save. Protect one cleaner, move a second, then preview and cancel a security hire. Reopen the grid, confirm the hire and check the new guard's room group, hours and next trip. Verify all other groups and protected staff stayed unchanged.
 
