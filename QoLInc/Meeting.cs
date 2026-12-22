@@ -24,6 +24,7 @@ namespace QoLInc
     {
         public Executive Actor;
         public string Kind, Note, Strategy, Checkpoint, Lessons;
+        public string Status = "skipped", Result = "Company or executive changed";
         public uint Amount;
         public ShareQuote Quote;
         public ExecutiveOrder Instruction;
@@ -121,6 +122,20 @@ namespace QoLInc
                 }
             }
             Request = session + ":" + Id + ":" + Encode(output.ToString());
+        }
+
+        // A proposal is not evidence that the game executed it. Report only
+        // after the full batch, including payments from other participants.
+        public static string Receipt(List<Decision> decisions)
+        {
+            StringBuilder output = new StringBuilder();
+            foreach (Decision decision in decisions)
+            {
+                string cash = decision.Status == "skipped" ? "" :
+                    decision.Actor.Company.Money.ToString("R", CultureInfo.InvariantCulture);
+                Row(output, decision.Actor.Company.ID, decision.Status, Encode(decision.Result), cash);
+            }
+            return Encode(output.ToString());
         }
 
         // Validate the entire batch before performing the first native call.

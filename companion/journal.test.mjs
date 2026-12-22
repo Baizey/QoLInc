@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { openJournal } from "./journal.mjs";
+import { review as render } from "./replay.mjs";
+
+const first = "a".repeat(32);
+const second = "b".repeat(32);
+const model = "scripted-test";
+
+async function scratch(t) {
+  const dir = await mkdtemp(join(tmpdir(), "journal-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return join(dir, "meetings.jsonl");
+}
+
+function turn(id, month = "12/1990", lead = "Ari") {
+  return {
+    briefing: {
+      month, actor: { id, name: `Firm ${id}`, lead, cash: 1000, fans: 30, cut: 1500, traits: [], memory: "" },
+      financial: null, continuity: { actorId: id, strategy: "Win audio.", checkpoint: "Check sales.", lessons: "", actions: [] },
+      projects: [], research: [], holdings: [], counts: { projects: 0, releases: 1, opportunities: 0 },
+    },
+    reports: [{ name: "list_investments", data: [{ id: 7, buyer: id, issuer: `Issuer ${id}`, maxShares: 25 }] }],
+    order: { kind: "buy", target: 7, amount: 10, note: "Build a stake.", strategy: "", checkpoint: "Check dividends.", lessons: "" },
+  };
+}
+
+const result = (actorId, status = "applied", cash = 900) => ({ actorId, status, cash, detail: `Outcome ${actorId}` });
+
+function replay(path, expected = 0) {
+  const cli = fileURLToPath(new URL("./replay.mjs", import.meta.url));
+  const { status, stdout, stderr } = spawnSync(process.execPath, [cli, path], { encoding: "utf8" });
+  assert.equal(status, expected, stderr);
+  if (expected) assert.equal(stdout, "");
+  else assert.equal(stderr, "");
+  return stdout || stderr;
+}
+
+test("exclusive private JSONL records only game fields, with a durable proposals-only state", async t => {
+  const path = await scratch(t);
+  const log = await openJournal(path, model, "game");
+  const dirty = turn(1);
+  dirty.messages = [{ thinking: "private" }];
+  dirty.briefing.session = dirty.briefing.actor.oauth = dirty.reports[0].data[0].token = "private";
+  dirty.reports[0].toolCallId = dirty.order.errorMessage = "private";
+  try {
+    await log.proposals(first, [dirty]);
+    if (process.platform !== "win32") assert.equal((await stat(path)).mode & 0o777, 0o600);
+    assert.match(replay(path), /UNCONFIRMED/);
+    await log.receipt(first, [{ ...result(1), credentials: "private" }]);
+  } finally { await log.close(); }
+  await assert.rejects(openJournal(path, model, "game"), { code: "EEXIST" });
+  const lines = (await readFile(path, "utf8")).split("\n");
+  assert.equal(lines.pop(), "");
+  assert.deepEqual(lines.map(line => JSON.parse(line)), [
+    { version: 1, event: "proposals", meetingId: first, source: "game", model, turns: [turn(1)] },
+    { version: 1, event: "receipt", meetingId: first, results: [result(1)] },
+  ]);
+});
+
+test("pairs receipts and later observations by actor, not array order or temporary target", async t => {
+  const path = await scratch(t);
+  const log = await openJournal(path, model, "rehearsal");
+  const later = turn(1, "01/1991");
+  Object.assign(later.briefing.actor, { cash: 1123.5, fans: 24 });
+  later.reports.push({ name: "inspect_stores", data: [{ owner: "Firm 1", share: 0.42 }] },
+    { name: "inspect_operations", data: { launches: [], campaigns: [], research: [], candidates: [], staff: [],
+      ledger: [{ actorId: 1, category: "Sales", latest: 210 }] } });
+  Object.assign(later.order, { kind: "hold", target: 0, amount: 0, checkpoint: "" });
+  const failed = turn(2, "01/1991");
+  failed.order = null;
+  try {
+    await log.proposals(first, [turn(1), turn(2)]);
+    await log.receipt(first, [result(2, "rejected", 1000), result(1)]);
+    await log.proposals(second, [failed, later]);
+    await log.receipt(second, [result(1, "held", 1123.5), result(2, "error", 1000)]);
+  } finally { await log.close(); }
+  const review = replay(path);
+  assert.match(review, /REHEARSAL.*scripted-test/);
+  assert.match(review, /not causal/);
+  assert.match(review, /buy #7 "Issuer 1" 10 shares: "Build a stake\."/);
+  assert.match(review, /strategy \(retained\): "Win audio\."/);
+  assert.match(review, /checkpoint \(retained\): "Check sales\."/);
+  assert.match(review, /APPLIED: "Outcome 1" · cash after batch 900\n +→ 01\/1991 cash 1123.5 \(\+123.5; \+223.5 since batch\) · fans 24 \(-6\)/);
+  assert.match(review, /cut 1500 bp · share 42.00%.*last closed sales 210/);
+  assert.match(review, /REJECTED: "Outcome 2"/);
+  assert.match(review, /No proposal .*\n +ERROR: "Outcome 2"/);
+  assert.match(review, /HELD: "Outcome 1"/);
+});
+
+test("no comparison across replacement leads or skipped identities, no skipped cash or terminal escapes", async t => {
+  const path = await scratch(t);
+  const log = await openJournal(path, model, "game");
+  const dirty = turn(1);
+  dirty.briefing.actor.name = "\x1b[31m\nAPPLIED\r\u202e";
+  try {
+    await log.proposals(first, [dirty, turn(2)]);
+    await log.receipt(first, [{ ...result(1), detail: "\x9b\u2028\u2029" }, result(2, "skipped", 987654)]);
+    await log.proposals(second, [turn(1, "01/1991", "Sam"), turn(2, "01/1991")]);
+  } finally { await log.close(); }
+  const raw = await readFile(path, "utf8");
+  assert.doesNotMatch(raw, /987654/);
+  assert.equal(JSON.parse(raw.split("\n")[1]).results[1].cash, null);
+  const review = replay(path);
+  assert.doesNotMatch(review, /→|[\x1b\x9b\r\u2028\u2029\u202e]|\nAPPLIED/);
+  assert.match(review, /SKIPPED: "Outcome 2"\n/);
+  assert.equal(review.match(/UNCONFIRMED/g).length, 2);
+});
+
+test("replay rechecks the offer, actor, amount and report before showing success", () => {
+  for (const corrupt of [
+    t => { t.order.amount = 26; }, t => { t.reports = []; }, t => { t.reports[0].data[0].buyer = 2; },
+    t => t.reports[0].data.push(t.reports[0].data[0]), t => t.reports.push(t.reports[0]),
+    t => Object.assign(t.order, { kind: "promote", amount: 0 }),
+    t => Object.assign(t.order, { kind: "cut", target: 0, amount: 2600 }),
+  ]) {
+    const item = turn(1);
+    corrupt(item);
+    const events = [
+      { version: 1, event: "proposals", meetingId: first, source: "game", model, turns: [item] },
+      { version: 1, event: "receipt", meetingId: first, results: [result(1)] },
+    ];
+    assert.throws(() => render(events.map(e => JSON.stringify(e)).join("\n")));
+  }
+});
+
+test("rejects malformed, stale, duplicate or unpaired receipts before printing any success", async t => {
+  const path = await scratch(t);
+  const batch = { version: 1, event: "proposals", meetingId: first, source: "game", model, turns: [turn(1), turn(2)] };
+  const receipt = { version: 1, event: "receipt", meetingId: first, results: [result(1), result(2)] };
+  const next = { ...batch, meetingId: second };
+  for (const events of [
+    [receipt], [batch, receipt, receipt], [batch, next, receipt], [batch, receipt, batch],
+    [batch, receipt, { ...next, source: "rehearsal" }], [batch, receipt, { ...next, model: "other" }],
+    [{ ...batch, turns: [turn(1), { ...turn(2), order: null }] }, receipt],
+    [{ ...batch, turns: [turn(1), turn(1)] }, receipt], [batch, { ...receipt, version: 2 }],
+    [batch, { ...receipt, results: [result(1)] }], [batch, { ...receipt, meetingId: second }],
+    ...[result(1), result(3), result(2, "unknown"), result(2, "held"), result(2, "skipped"), result(2, "applied", null),
+      { ...result(2), detail: 10 }].map(bad => [batch, { ...receipt, results: [result(1), bad] }]),
+  ]) {
+    assert.throws(() => render(events.map(e => JSON.stringify(e)).join("\n")), /Invalid journal|Unmatched meeting receipt/);
+  }
+  await writeFile(path, JSON.stringify(batch) + "\n\x1b[31mprivate broken JSON");
+  assert.doesNotMatch(replay(path, 1), /private|\x1b/);
+});

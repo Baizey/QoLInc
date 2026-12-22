@@ -7,3 +7,5 @@ obj/
 .idea/
 .vs/
 node_modules/
+# Optional local Corporate Intrigue decision journals.
+*.jsonl

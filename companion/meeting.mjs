@@ -41,12 +41,29 @@ function flag(s) {
   return s === "1";
 }
 
+function receipt(line) {
+  const [, receiptFor, , mode, payload] = line.split(":");
+  const decoded = text(payload);
+  if (!decoded.endsWith("\n")) throw new Error("Incomplete meeting receipt");
+  const results = decoded.slice(0, -1).split("\n").map(row => {
+    const fields = row.split("\t");
+    const [actor, status, detail, cash] = fields;
+    if (fields.length !== 4 || !["applied", "held", "rejected", "error", "skipped"].includes(status) ||
+        (cash === "") !== (status === "skipped")) throw new Error("Invalid meeting result");
+    return { actorId: uint(actor), status, detail: text(detail), cash: cash === "" ? null : number(cash) };
+  });
+  if (results.length > 6 || new Set(results.map(r => r.actorId)).size !== results.length)
+    throw new Error("Invalid receipt roster");
+  return { receiptFor, results, last: mode === "last" };
+}
+
 // Mirror Meeting.cs. Read only the single complete line belonging to our session.
 export function request(settings, session) {
   const line = /^\[IntrigueRequest\]\r?\n([^\r\n]+)\r?\n/m.exec(settings)?.[1];
   if (!line || !line.startsWith(session + ":")) return null;
-  if (!/^[a-f0-9]{32}:[a-f0-9]{32}:[A-Za-z0-9+/]+=*$/.test(line) || line.length > 1024 * 1024)
-    throw new Error("Invalid meeting envelope");
+  if (line.length > 1024 * 1024) throw new Error("Oversized meeting envelope");
+  if (/^[a-f0-9]{32}:[a-f0-9]{32}:receipt:(more|last):[A-Za-z0-9+/]+=*$/.test(line)) return receipt(line);
+  if (!/^[a-f0-9]{32}:[a-f0-9]{32}:[A-Za-z0-9+/]+=*$/.test(line)) throw new Error("Invalid meeting envelope");
   const [, id, payload] = line.split(":");
   const snapshot = {
     actors: [], stores: [], quotes: [], markets: [], releases: [], projects: [], opportunities: [], financials: [],
@@ -128,11 +145,14 @@ export function request(settings, session) {
   return { id, snapshot };
 }
 
-export async function convene(snapshot, complete, signal) {
+export async function convene(snapshot, complete, signal, record = false) {
   let failed = false;
-  const rows = await Promise.all(snapshot.actors.map(async actor => {
+  const turns = record ? snapshot.actors.map(() => ({ reports: [], order: null })) : undefined;
+  const rows = await Promise.all(snapshot.actors.map(async (actor, index) => {
+    const trace = turns?.[index];
     try {
-      const order = await decide(snapshot, actor, complete, signal);
+      const order = await decide(snapshot, actor, complete, signal, trace);
+      if (trace) trace.order = order;
       return [actor.id, order.kind, order.target, order.amount, encode(order.note),
         encode(order.strategy), encode(order.checkpoint), encode(order.lessons)].join("\t");
     } catch {
@@ -141,5 +161,5 @@ export async function convene(snapshot, complete, signal) {
       return [actor.id, "error", 0, 0, encode("No valid decision returned."), "", "", ""].join("\t");
     }
   }));
-  return { failed, payload: encode(rows.join("\n")) };
+  return { failed, payload: encode(rows.join("\n")), turns };
 }

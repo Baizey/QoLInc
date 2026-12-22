@@ -48,11 +48,11 @@ test("Pi converts the briefing and game-only tools into a Luna subscription requ
   assert.equal(body.store, false);
   assert(body.input.some(item => item.role === "developer"));
   const tools = body.input.find(item => item.type === "additional_tools").tools;
-  assert.deepEqual(tools.map(tool => tool.name).sort(), ["buy", "cut", "hold", "inspect_stores", "list_investments"]);
+  assert.deepEqual(tools.map(tool => tool.name).sort(), ["cut", "hold", "inspect_stores", "list_investments"]);
   checkPlanSchema(tools, false);
 
   const meeting = {
-    month: "02/1990", stores: [], quotes: [], releases: [{ actorId: 2, id: 1, name: "Echo" }],
+    month: "02/1990", stores: [], quotes: [{ id: 1, buyer: 2, maxShares: 25 }], releases: [{ actorId: 2, id: 1, name: "Echo" }],
     continuity: [{ actorId: 2, strategy: "Grow through sequels.", checkpoint: "Review Echo in June.", lessons: "",
       revised: "01/1990", lastAttempt: "01/1990: Hold", actions: [] }],
     opportunities: [{ actorId: 2, id: 2, predecessor: "Echo" }],
@@ -64,7 +64,7 @@ test("Pi converts the briefing and game-only tools into a Luna subscription requ
   const consult = context => context.messages.length > 1 ? intercept(context) : {
     role: "assistant", provider: provider.id, api: model.api, model: model.id, stopReason: "toolUse", timestamp: Date.now(),
     usage: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 120 },
-    content: ["inspect_portfolio", "research_markets", "inspect_operations"].map((name, i) => ({
+    content: ["inspect_portfolio", "research_markets", "inspect_operations", "list_investments"].map((name, i) => ({
       type: "toolCall", name, id: "call_" + i + "|fc_" + i, arguments: {},
     })),
   };
@@ -85,7 +85,7 @@ test("Pi converts the briefing and game-only tools into a Luna subscription requ
   assert.match(report.description, /monthlyWages estimated/);
   assert.match(unlocked.find(tool => tool.name === "research").description, /losing its progress.*Patent work/);
   const results = body.input.filter(item => item.type === "function_call_output");
-  assert.equal(results.length, 3);
+  assert.equal(results.length, 4);
   assert.match(JSON.stringify(results[2]), /maxBudget/);
   assert.match(JSON.stringify(results[2]), /480\.75/);
   assert.doesNotMatch(JSON.stringify(body), /Private rival candidate/);

@@ -70,13 +70,15 @@ function meetingTools({ actor, continuity }, reports, seen) {
   }
   const tools = [
     tool("inspect_stores", "Read all open stores, their market shares (0–1) and cuts in basis points."),
-    tool("list_investments", "Read your available share quotes. Price is per share; owned is your existing stake (0–1)."),
+    tool("list_investments", "Read your available share quotes to unlock buy. Price is per share; owned is your existing stake (0–1)."),
     action("hold", "Take no action this month."),
-    action("buy", "Buy shares from one of your quotes.", {
-      target: { type: "integer", description: "Quote id from list_investments." },
-      amount: { type: "integer", minimum: 1, description: "Shares to buy, up to the quote's maxShares." },
-    }),
   ];
+  if (seen.has("list_investments") && reports.list_investments.length) {
+    tools.push(action("buy", "Buy shares from one of your quotes.", {
+      target: { type: "integer", minimum: 1, description: "Quote id from list_investments." },
+      amount: { type: "integer", minimum: 1, description: "Shares to buy, up to the quote's maxShares." },
+    }));
+  }
   const { releases, projects } = reports.inspect_portfolio;
   const { markets, opportunities } = reports.research_markets;
   if (releases.length || projects.length) tools.push(tool("inspect_portfolio",
@@ -165,7 +167,28 @@ function decision({ name: kind, arguments: args }, actor, reports) {
   return { kind, target, amount, note, strategy, checkpoint, lessons };
 }
 
-export async function decide(snapshot, actor, complete, signal) {
+// Replay uses the same tool availability, offer limits and call validation as a live turn.
+export function validateRecordedOrder(briefing, consulted, order) {
+  const reports = {
+    inspect_stores: [], list_investments: [], inspect_portfolio: { releases: [], projects: [] },
+    research_markets: { markets: [], opportunities: [] }, inspect_operations: {},
+  };
+  const seen = new Set();
+  for (const { name, data } of consulted) {
+    if (!Object.hasOwn(reports, name) || seen.has(name)) throw new Error("Invalid report");
+    reports[name] = data;
+    seen.add(name);
+  }
+  const tools = meetingTools(briefing, reports, seen);
+  const schema = tools.find(t => t.name === order.kind)?.parameters;
+  if (!schema) throw new Error("Unavailable order");
+  const args = Object.fromEntries(schema.required.map(key => [key, order[key]]));
+  const call = { id: "review", name: order.kind, arguments: args };
+  checkCall(call, tools, new Set());
+  decision(call, briefing.actor, reports);
+}
+
+export async function decide(snapshot, actor, complete, signal, trace) {
   const own = (rows = []) => rows.filter(row => row.actorId === actor.id);
   const releases = own(snapshot.releases);
   const projects = own(snapshot.projects);
@@ -187,6 +210,8 @@ export async function decide(snapshot, actor, complete, signal) {
     holdings: own(snapshot.holdings).sort((a, b) => b.value - a.value).slice(0, 8),
     counts: { projects: projects.length, releases: releases.length, opportunities: opportunities.length },
   };
+  // Never journal assistant messages, provider errors or hidden reasoning.
+  if (trace) trace.briefing = briefing;
   const seen = new Set();
   const ids = new Set();
   let messages = [{ role: "user", content: JSON.stringify(briefing), timestamp: Date.now() }];
@@ -207,7 +232,10 @@ export async function decide(snapshot, actor, complete, signal) {
       if (calls.length !== 1) throw new Error("Executive must call exactly one action alone");
       return decision(calls[0], actor, reports);
     }
-    for (const call of calls) seen.add(call.name);
+    for (const { name } of calls) {
+      if (trace && !seen.has(name)) trace.reports.push({ name, data: reports[name] });
+      seen.add(name);
+    }
     messages = [...messages, reply, ...calls.map(call => ({
       role: "toolResult", toolCallId: call.id, toolName: call.name, isError: false, timestamp: Date.now(),
       content: [{ type: "text", text: JSON.stringify(reports[call.name]) }],

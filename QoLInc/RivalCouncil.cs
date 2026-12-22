@@ -12,6 +12,7 @@ namespace QoLInc
         public Meeting Pending;
         public bool Enabled() { return session != null; }
         private string session;
+        private bool recording;
         private int lastMonth = -1;
         private Dictionary<uint, BoardRecord> records = new Dictionary<uint, BoardRecord>();
         private Dictionary<uint, int> cooldown = new Dictionary<uint, int>();
@@ -83,6 +84,7 @@ namespace QoLInc
         public void Stop(string reason)
         {
             session = null;
+            recording = false;
             Pending = null;
             Status = reason;
         }
@@ -91,12 +93,13 @@ namespace QoLInc
         {
             if (Enabled() || !Available(game) || Selected.Count == 0 || Selected.Count > Limit) return;
             string[] parts = (greeting ?? "").Split(':');
-            if (parts.Length != 2 || parts[0].Length != 32 || parts[1] != "ready")
+            if (parts.Length != 2 || parts[0].Length != 32 || (parts[1] != "ready" && parts[1] != "record"))
             {
                 Stop("Start the Codex companion first");
                 return;
             }
             session = parts[0];
+            recording = parts[1] == "record";
             Status = "Codex · Next meeting next month";
             Begin(game, now);
         }
@@ -115,19 +118,20 @@ namespace QoLInc
             Status = "Codex · Waiting for " + participants.Count + " executives";
         }
 
-        public void Receive(GameSettings game, SDateTime now, string reply)
+        public string Receive(GameSettings game, SDateTime now, string reply)
         {
-            if (!Enabled() || Pending == null) return;
+            if (!Enabled() || Pending == null) return null;
             int month = Month(now);
-            if (!Available(game) || month != Pending.Month) { Stop("Meeting expired"); return; }
+            if (!Available(game) || month != Pending.Month) { Stop("Meeting expired"); return null; }
             string[] parts = (reply ?? "").Split(':');
-            if (parts.Length != 4 || parts[0] != session || parts[1] != Pending.Id) return;
+            if (parts.Length != 4 || parts[0] != session || parts[1] != Pending.Id) return null;
             List<Decision> decisions = Pending.Parse(parts[3]);
             if (decisions == null || (parts[2] != "last" && parts[2] != "more"))
             {
                 Stop("Invalid companion response");
-                return;
+                return null;
             }
+            bool receipt = recording;
             Pending = null;
             lastMonth = month;
             foreach (uint id in new List<uint>(cooldown.Keys))
@@ -148,6 +152,8 @@ namespace QoLInc
             else if (failed) Stop("Codex error · Check Activity and companion");
             else if (parts[2] == "last") Stop("Round limit reached · See Activity");
             else Status = "Codex · Monthly meetings active";
+            if (!receipt) return null;
+            return parts[0] + ":" + parts[1] + ":receipt:" + (Enabled() ? "more:" : "last:") + Meeting.Receipt(decisions);
         }
 
         private void Apply(GameSettings game, SDateTime now, Decision order)
@@ -174,9 +180,10 @@ namespace QoLInc
                 record.Record(order, now, action);
                 records[company.ID] = record;
             }
-            string result = order.Kind == "error" ? "Codex unavailable" : action ?? "Rejected · unavailable or changed";
+            order.Status = order.Kind == "error" ? "error" : action == null ? "rejected" : order.Kind == "hold" ? "held" : "applied";
+            order.Result = order.Kind == "error" ? "Codex unavailable" : action ?? "Rejected · unavailable or changed";
             History.Insert(0, (now.Month + 1).ToString("00") + "/" + now.RealYear + "    " + company.Name + " · " +
-                actor.Lead.FullName + " · " + result + "\n" + order.Note);
+                actor.Lead.FullName + " · " + order.Result + "\n" + order.Note);
             if (History.Count > 64) History.RemoveAt(64);
         }
     }

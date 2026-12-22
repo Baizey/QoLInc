@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-managed="${1:-$HOME/.local/share/Steam/steamapps/common/Software Inc/Software Inc_Data/Managed}"
+rehearse=false
+managed="$HOME/.local/share/Steam/steamapps/common/Software Inc/Software Inc_Data/Managed"
+if [[ ${1:-} == --rehearse ]]; then
+    rehearse=true
+    shift
+elif [[ -n ${1:-} ]]; then
+    managed="$1"
+fi
 if [[ ! -f "$managed/Assembly-CSharp.dll" ]]; then
     echo 'Usage: bash check.sh "/path/to/Software Inc_Data/Managed"' >&2
     exit 1
@@ -22,5 +29,9 @@ done
 printf 'Game API compile passed.\n'
 "${compiler[@]}" "${base[@]}" -out:"$work/tests.exe" QoLInc/{ShiftClock,Arrivals,StaffPlan,StaffChanges,PatchQueue,Portfolio,StoreAccounts,Executive,BoardRecord,Meeting,ProductDesk,DevelopmentOrder,Operations,ResearchOrder,Appointment,RivalCouncil}.cs tests/*.cs
 runner=(dotnet exec --runtimeconfig "$sdk/dotnet.runtimeconfig.json" "$work/tests.exe")
+if $rehearse; then
+    node tests/rehearse.mjs "$@" -- "${runner[@]}" --rehearse
+    exit
+fi
 "${runner[@]}"
 node tests/bridge.mjs "${runner[@]}" --bridge
