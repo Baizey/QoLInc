@@ -1,6 +1,6 @@
-# QoLInc — product management, shifts and staffing for Software Inc.
+# QoLInc — management and rival strategy for Software Inc.
 
-Experimental single-player code mod. Split a team into three shifts, plan staff coverage by room group, compare releases with competitors or automate bug-fix updates. Each feature is opt-in.
+Experimental single-player code mod. Split a team into three shifts, plan staff coverage by room group, compare releases with competitors, automate bug-fix updates or give rival companies executive personalities. Each feature is opt-in.
 
 **Status:** source compiles against Steam build 24837201. Queue tests use a simulation, not a running game. The in-game UI, save round trip, Workshop loader and actual employee attendance still need playtesting. Use a copy of a save.
 
@@ -12,6 +12,7 @@ Experimental single-player code mod. Split a team into three shifts, plan staff 
 4. In **Manage Staff**, click **Coverage** beside **Schedule**. In narrow windows it appears one row lower, opposite **Permanent**. Select anyone you want to protect before opening the planner.
 5. In **Your releases**, start support for a product and check **Auto patch** beside its name. Assign teams that can both handle tickets and program fixes.
 6. Open **Market → Product Manager** or search for **Product Manager** in the game. This is a separate window. My Releases and All Releases can stay open.
+7. **Market → Corporate Intrigue** previews rival plans. Use **Enable → Confirm** on a duplicate save to run them monthly. Leave it off for vanilla decisions.
 
 For a standard Linux Steam installation, from this checkout:
 
@@ -20,6 +21,16 @@ game="$HOME/.local/share/Steam/steamapps/common/Software Inc"
 mkdir -p "$game/DLLMods/QoLInc"
 cp QoLInc/*.cs "$game/DLLMods/QoLInc/"
 ```
+
+## Corporate Intrigue (experimental)
+
+Available in single-player sandbox games with simulated companies. **Off by default, per save.** Read the executive list to see who is likely to act next. **Activity** keeps the last 64 decisions and leadership changes. Previews use current conditions; the game state is checked again at the monthly meeting. **Disable** stops future decisions. Completed trades and fee changes (including changes on existing distribution deals) remain in the game after disabling or uninstalling.
+
+Beta 1.8.42 has no separate CEO role. Each independent rival's current lead designer sets its strategy using personality and creativity. A successor brings a new strategy and forgets the old rivalry. The simulation runs locally alongside vanilla AI, without an AI service or network requests.
+
+- **Store competition:** An open rival store can focus on a competitor at least 10 percentage points ahead. Aggressive leaders undercut; cautious ones protect their margins and keep larger reserves. Stubborn leaders remember a competitor for six months. The mod moves cuts by at most two percentage points per month. Ordinary game changes still apply.
+- **Investments:** Talent scouts favor creative leadership; others favor established audiences. A poorer holder may sell for liquidity or trim an off-strategy position. Buyers observe the game's available stock budget, keep $20M ($40M for cautious leaders) in reserve and spend at most 1–6% of cash, depending on style. At most one extra trade occurs across the market per month, with three months between deals involving the same companies. Trades move existing minority blocks in steps of at most 5% of the issuer, up to 24% ownership.
+- **Boundaries:** No player shares are bought or sold by the mod. Subsidiaries, rivals at least half owned by the player, companies under takeover and bankrupt companies are excluded. There are no automated acquisitions. Only built-in values and collections store the opt-in, meeting date, leaders, rivalries, cooldowns and history.
 
 ## Product Manager
 
@@ -65,6 +76,8 @@ The mod adjusts queued trips, not people at work or already on the bus. The game
 ## Validation
 
 Run `bash check.sh` with Bash and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the Workshop source in C# 3 mode against the installed assemblies and runs the schedulers against test doubles. No game files are distributed or modified.
+
+For Corporate Intrigue, open a duplicate sandbox save with multiple digital stores and AI shareholders. Check forecasts while disabled, cancel enabling, then confirm and cross a month boundary with the window closed. Compare Activity against store cuts and the shareholders' portfolios. Reload, check history, disable, and cross another month. Check a different save starts disabled. Confirm the duplicate opens without QoLInc. Also open both Market tools together and close them separately.
 
 For Product Manager, keep My Releases and All Releases open with different filters and selections. Expand two markets, compare a rival, sort, search and scroll. Resize the window, hide a column and reopen. Check both Auto patch controls agree. Open **Details** on your own product and a rival, then reopen one to check focus. Cancel a sequel and try products with zero, one and several add-on types. Confirm the original lists are unchanged. Check **Digital distribution** with and without your own store, compare a rival platform and cancel a platform update. Check **Reach** against a single store, then compare **Net fees** with the itemized commission and exclusivity bills across a day change, month rollover and reload. Test closing the manager, changing saves and disabling the mod.
 
