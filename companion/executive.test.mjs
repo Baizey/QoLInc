@@ -110,13 +110,25 @@ test("an executive can replace strategy and lessons independently of an existing
   }
 });
 
-test("can research separately and hold on the third response, but never gets a fourth", async () => {
-  const turns = [reply(call("inspect_stores")), reply(call("list_investments")), reply(call("hold", minutes))];
-  const result = await decide(snapshot, actor, async () => turns.shift());
-  assert.deepEqual(result, { kind: "hold", target: 0, amount: 0, ...minutes });
+test("three responses are guidance: a fourth can act on additional research", async () => {
+  const turns = [call("inspect_stores"), call("list_investments"), call("inspect_portfolio"),
+    call("reprice", { target: release.id, amount: 1800, ...minutes })];
+  const result = await decide(products, actor, async ({ systemPrompt }) => {
+    assert.match(systemPrompt, /Aim to finish within three responses/);
+    assert.doesNotMatch(systemPrompt, /at most three|first two/);
+    return reply(turns.shift());
+  });
+  assert.deepEqual(result, { kind: "reprice", target: release.id, amount: 1800, ...minutes });
+});
+
+test("a final decision on call 12 is honored; a runaway gets no call 13", async () => {
   let count = 0;
-  await assert.rejects(decide(snapshot, actor, async () => reply(call("inspect_stores", {}, String(++count)))), /three/);
-  assert.equal(count, 3);
+  const report = () => reply(call("inspect_stores", {}, String(++count)));
+  const result = await decide(snapshot, actor, async () => count === 11 ? reply(call("hold", minutes)) : report());
+  assert.equal(result.kind, "hold");
+  count = 0;
+  await assert.rejects(decide(snapshot, actor, report), /emergency call limit/);
+  assert.equal(count, 12);
 });
 
 test("cut is unavailable without an open store and bounded by both absolute and relative limits", async () => {

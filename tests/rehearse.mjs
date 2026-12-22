@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { emergencyCallLimit } from "../companion/executive.mjs";
 import { runMailbox } from "../companion/mailbox.mjs";
 
 // Only the Pi transport is scripted. Read real tool results, including the
@@ -77,7 +78,8 @@ async function verify(record, ids, model) {
       const sales = studio.reports[1].data.ledger.find(row => row.category === "Sales");
       assert.notEqual(sales.latest, sales.prior);
     }
-    for (const { briefing } of proposals.turns) {
+    for (const { briefing, calls } of proposals.turns) {
+      assert.equal(calls, 2);
       assert.equal(briefing.month, String(i + 1).padStart(2, "0") + "/1990");
       if (!i) assert.equal(briefing.continuity, null);
       else {
@@ -211,7 +213,7 @@ try {
   const record = values.record ? resolve(values.record) : live ? undefined : join(game, "test.jsonl");
   stop.signal.throwIfAborted();
   console.log(`Synthetic market · ${live ? "live ChatGPT: " + model : "scripted replies (offline)"} · month limit: ${rounds}`);
-  if (live) console.log(`Sending synthetic data to OpenAI using your ChatGPT plan (up to ${6 * rounds} calls).`);
+  if (live) console.log(`Sending synthetic data to OpenAI using your ChatGPT plan. Two executives aim for 3 calls each per month; emergency cutoff ${emergencyCallLimit} each (${2 * emergencyCallLimit * rounds} maximum total).`);
   const tasks = [
     runMailbox({ game, model, rounds, signal: stop.signal, connect, record, source: "rehearsal" }),
     drive({ command: args.slice(separator + 1), settings, xml, rounds, live, record, stop }),

@@ -85,8 +85,12 @@ function proposal({ briefing, order, reports }) {
 const delta = new Intl.NumberFormat("en-US", { signDisplay: "exceptZero", maximumFractionDigits: 2 });
 const monthIndex = month => Number(month.slice(3)) * 12 + Number(month.slice(0, 2));
 
-function metrics({ briefing: { actor, counts }, reports }) {
+function metrics({ briefing: { actor, counts }, reports, calls }) {
   const facts = [`cash ${actor.cash}`, `fans ${actor.fans}`];
+  if (calls !== undefined) {
+    check(Number.isSafeInteger(calls) && calls > 0);
+    facts.push(calls === 1 ? "1 call" : calls + " calls");
+  }
   if (Number.isFinite(actor.cut)) {
     facts.push(`cut ${actor.cut} bp`);
     const stores = reports.find(r => r.name === "inspect_stores")?.data.filter(s => s.owner === actor.name);

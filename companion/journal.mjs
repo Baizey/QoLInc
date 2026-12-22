@@ -41,7 +41,8 @@ function report({ name, data }) {
   return { name, data: Object.fromEntries(Object.entries(schema).map(([key, names]) => [key, rows(data[key], names)])) };
 }
 
-function turn({ briefing: b, reports, order }) {
+function turn({ briefing: b, reports, order, calls }) {
+  if (calls !== undefined && (!Number.isSafeInteger(calls) || calls < 1)) throw new Error("Invalid call count");
   const briefing = {
     month: b.month, actor: fields(b.actor, "id name lead traits creativity savvy cash fans cut memory"),
     financial: fields(b.financial, "actorId delta months"),
@@ -49,7 +50,7 @@ function turn({ briefing: b, reports, order }) {
     projects: rows(b.projects, projects), research: rows(b.research, research),
     holdings: rows(b.holdings, "actorId issuer stake price value"), counts: fields(b.counts, "projects releases opportunities"),
   };
-  return { briefing, reports: reports.map(report), order: fields(order, "kind target amount note strategy checkpoint lessons") };
+  return { briefing, calls, reports: reports.map(report), order: fields(order, "kind target amount note strategy checkpoint lessons") };
 }
 
 function result({ actorId, status, detail, cash }) {

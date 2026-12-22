@@ -30,6 +30,17 @@ function reply(...content) {
   return { role: "assistant", stopReason: "toolUse", content };
 }
 
+test("a looping executive exhausts only its own budget and gets no fallback action", async () => {
+  let loops = 0;
+  const result = await convene(meeting(actor(2)).snapshot, async ({ messages }) => {
+    if (JSON.parse(messages[0].content).actor.id === 1) return reply({ ...call("inspect_stores"), id: String(++loops) });
+    return reply(call("hold", { ...plan, note: "Await sales." }));
+  }, undefined, true);
+  assert.equal(result.failed, true);
+  assert.deepEqual(result.turns.map(t => [t.calls, t.reports.length, t.order?.kind]), [[12, 1, undefined], [1, 0, "hold"]]);
+  assert.deepEqual(decode(result.payload).split("\n").map(row => row.split("\t")[1]), ["error", "hold"]);
+});
+
 test("decodes and scopes the product reports and treasuries for simultaneous independent turns", async () => {
   const batch = meeting(
     ["financial", 1, -104.25, 2], release, ["holding", 1, encode("Sonic"), 0.05, 250, 12500],
