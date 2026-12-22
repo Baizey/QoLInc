@@ -1,10 +1,21 @@
-import { decide } from "./executive.mjs";
+import { isUtf8 } from "node:buffer";
+import { decide, planLimits, validLine } from "./executive.mjs";
 
 const encode = s => Buffer.from(s).toString("base64");
 function text(s) {
   const bytes = Buffer.from(s, "base64");
-  if (bytes.toString("base64") !== s) throw new Error("Invalid market text");
+  if (bytes.toString("base64") !== s || !isUtf8(bytes)) throw new Error("Invalid market text");
   return bytes.toString("utf8");
+}
+function planField(s, maxLength) {
+  const value = text(s);
+  if (!validLine(value, maxLength)) throw new Error("Invalid plan field");
+  return value;
+}
+function history(s) {
+  const actions = s ? text(s).split("\n") : [];
+  if (actions.length > 6 || actions.includes("")) throw new Error("Invalid action history");
+  return actions;
 }
 function number(s) {
   if (!/^[+-]?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?$/.test(s) || !Number.isFinite(Number(s)))
@@ -39,7 +50,7 @@ export function request(settings, session) {
   const [, id, payload] = line.split(":");
   const snapshot = {
     actors: [], stores: [], quotes: [], markets: [], releases: [], projects: [], opportunities: [], financials: [],
-    ledger: [], launches: [], campaigns: [], research: [], staff: [], candidates: [],
+    ledger: [], launches: [], campaigns: [], research: [], staff: [], candidates: [], continuity: [], holdings: [],
   };
   const rows = text(payload).replace(/\n$/, "").split("\n");
   for (const row of rows) {
@@ -52,6 +63,13 @@ export function request(settings, session) {
       id: uint(f[0]), name: text(f[1]), lead: text(f[2]), traits: text(f[3]).split("\n").filter(Boolean),
       creativity: number(f[4]), savvy: number(f[5]), cash: number(f[6]), fans: number(f[7]),
       cut: f[8] === "-1" ? null : number(f[8]), memory: text(f[9]),
+    });
+    else if (tag === "continuity" && f.length === 7) snapshot.continuity.push({
+      actorId: uint(f[0]), strategy: planField(f[1], planLimits.strategy), checkpoint: planField(f[2], planLimits.checkpoint),
+      lessons: planField(f[3], planLimits.lessons), revised: f[4] ? month(f[4]) : "", lastAttempt: text(f[5]), actions: history(f[6]),
+    });
+    else if (tag === "holding" && f.length === 5) snapshot.holdings.push({
+      actorId: uint(f[0]), issuer: text(f[1]), stake: positive(f[2]), price: number(f[3]), value: number(f[4]),
     });
     else if (tag === "quote" && f.length === 9) snapshot.quotes.push({
       id: number(f[0]), buyer: number(f[1]), issuer: text(f[2]), holder: text(f[3]), price: number(f[4]),
@@ -100,14 +118,13 @@ export function request(settings, session) {
   const ids = new Set(snapshot.actors.map(actor => actor.id));
   if (!snapshot.month || !ids.size || ids.size > 6 || ids.size !== snapshot.actors.length)
     throw new Error("Invalid meeting roster");
-  for (const rows of [snapshot.markets, snapshot.releases, snapshot.projects, snapshot.opportunities, snapshot.financials,
-    snapshot.ledger, snapshot.launches, snapshot.campaigns, snapshot.research, snapshot.staff, snapshot.candidates]) {
+  for (const rows of [snapshot.continuity, snapshot.holdings, snapshot.markets, snapshot.releases, snapshot.projects, snapshot.opportunities,
+    snapshot.financials, snapshot.ledger, snapshot.launches, snapshot.campaigns, snapshot.research, snapshot.staff, snapshot.candidates]) {
     if (rows.some(row => !ids.has(row.actorId))) throw new Error("Invalid market actor");
   }
-  if (new Set(snapshot.financials.map(row => row.actorId)).size !== snapshot.financials.length)
-    throw new Error("Duplicate financial record");
-  if (new Set(snapshot.staff.map(row => row.actorId)).size !== snapshot.staff.length)
-    throw new Error("Duplicate lead record");
+  for (const [name, rows] of [["continuity", snapshot.continuity], ["financial", snapshot.financials], ["lead", snapshot.staff]]) {
+    if (new Set(rows.map(row => row.actorId)).size !== rows.length) throw new Error(`Duplicate ${name} record`);
+  }
   return { id, snapshot };
 }
 
@@ -116,11 +133,12 @@ export async function convene(snapshot, complete, signal) {
   const rows = await Promise.all(snapshot.actors.map(async actor => {
     try {
       const order = await decide(snapshot, actor, complete, signal);
-      return [actor.id, order.kind, order.target, order.amount, encode(order.note)].join("\t");
+      return [actor.id, order.kind, order.target, order.amount, encode(order.note),
+        encode(order.strategy), encode(order.checkpoint), encode(order.lessons)].join("\t");
     } catch {
       // Do not forward provider diagnostics, prompts or authentication material to the game.
       failed = true;
-      return [actor.id, "error", 0, 0, encode("No valid decision returned.")].join("\t");
+      return [actor.id, "error", 0, 0, encode("No valid decision returned."), "", "", ""].join("\t");
     }
   }));
   return { failed, payload: encode(rows.join("\n")) };

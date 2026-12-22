@@ -124,7 +124,7 @@ namespace QoLInc
             people[i].text = company.Name + " · " + actor.Lead.FullName + "\n" +
                 String.Join(" · ", actor.Lead.PersonalityTraits ?? new string[0]);
             actions[i].text = company.Money.Currency() + " cash · " + actor.Lead.Creativity.ToString("P0") + " creativity" +
-                (actor.Store == null ? "" : " · " + actor.Store.GetCut().ToString("P1") + " fee") + "\n" + council.Memory(actor);
+                (actor.Store == null ? "" : " · " + actor.Store.GetCut().ToString("P1") + " fee") + "\n" + council.RecordFor(actor).Minute;
         }
 
         private void Refresh()
@@ -136,7 +136,7 @@ namespace QoLInc
             toggle.GetComponentInChildren<Text>().text = council.Enabled() ? "Stop Codex" : confirm ? "Confirm" : "Start Codex";
             toggle.interactable = council.Enabled() || council.Selected.Count > 0;
             ManagerUI.Place(status, 268, 3, size.x - 278, 40);
-            status.text = confirm ? "Share accounts, staff, R&D and market data monthly via ChatGPT (OpenAI)?\nLead changes, launches, R&D, trades, spending, prices and existing deal fees persist." :
+            status.text = confirm ? "Share plans, accounts, staff, R&D and market data monthly via ChatGPT (OpenAI)?\nLead changes, launches, R&D, trades, spending, prices and existing deal fees persist." :
                 council.Selected.Count + "/" + RivalCouncil.Limit + " selected    ·    " + council.Status;
             List<Executive> plans = history ? null : RivalCouncil.Executives(GameSettings.Instance);
             if (!history) plans.Sort(Compare);
