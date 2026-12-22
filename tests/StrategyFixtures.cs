@@ -29,13 +29,16 @@ partial class SoftwareProduct
     public bool ChangePrice(float value) { PriceChanges++; Price = value; return true; }
 }
 
-class FeatureBase { }
+class FeatureBase { public string Spec; }
 class TechLevel
 {
+    public int Year;
     public static void CleanTechLevels(Dictionary<string, TechLevel> levels, FeatureBase[] features) { }
 }
 static class Utilities
 {
+    public static float GetMarketingEffort(float retention) { return 100; }
+    public static float MapRange(float x, float a, float b, float c, float d, bool clamp) { return c + (d - c) * (x - a) / (b - a); }
     public static float RandomGaussClamped(float mean, float deviation, Random rng) { return mean; }
 }
 
@@ -50,6 +53,7 @@ partial class SoftwareCategory
 class SoftwareType
 {
     public string Name;
+    public Dictionary<string, FeatureBase> Features = new Dictionary<string, FeatureBase>();
     public bool OSSpecific;
     public int Designs;
     public string[] Required = new string[0];
@@ -68,7 +72,12 @@ class SoftwareType
         SoftwareProduct[] systems, object framework, bool newFramework, SoftwareProduct predecessor) { return 12; }
 }
 
-class CompanyType { public bool Frameworks = true; }
+class CompanyType
+{
+    public bool Frameworks = true;
+    public SoftwareType[] Supported = new SoftwareType[0];
+    public SoftwareType[] GetDistinctTypes(SDateTime time) { return Supported; }
+}
 class SoftwareFramework { }
 partial class SimulatedCompany
 {
@@ -84,7 +93,7 @@ partial class SimulatedCompany
         if (category != TransactionCategory.Marketing || !taxed || bill != null || valuated) throw new Exception("Wrong reversal");
         Money += value;
     }
-    public class ProductPrototype
+    public partial class ProductPrototype
     {
         public string Name;
         public SoftwareType Type;
@@ -100,6 +109,7 @@ partial class SimulatedCompany
             if (loss != 10000 || reception != 1 || price <= 0 || audience.Length == 0 || features.Length == 0 || inHouse)
                 throw new Exception("Invalid project order");
             if (owner.RejectConstructor) throw new InvalidOperationException("Rejected native design");
+            DevCompany = owner;
             NewFramework = newFramework;
             Name = name;
             Type = type;

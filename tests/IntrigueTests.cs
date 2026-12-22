@@ -254,23 +254,39 @@ partial class IntrigueTests
         SoftwareProduct mix = new SoftwareProduct { ID = 11, Name = "Mix", Price = 100, OriginalPrice = 100,
             DevCompany = competitor, Category = echo.Category, Type = echo.Type };
         test.game.simulation.Products.Add(mix);
-        test.Start(investor, owner, studio, competitor);
+        SimulatedCompany lab = test.Rival(8, 15);
+        SimulatedCompany sellerStudio = test.Rival(9, 20);
+        test.Unlock(lab, echo.Type);
+        test.FreeAgent(lab, echo.Type);
+        lab.Cashflow["Salaries"] = new System.Collections.Generic.List<float> { -85000, -91000 };
+        SoftwareProduct sound = new SoftwareProduct { ID = 12, Name = "Sound", Price = 100, OriginalPrice = 100,
+            DevCompany = sellerStudio, Category = echo.Category, Type = echo.Type };
+        test.game.simulation.Products.Add(sound);
+        sellerStudio.Products.Add(sound);
+        test.ActiveProject(sellerStudio, sound);
+        test.Start(investor, owner, studio, competitor, lab, sellerStudio);
         Console.WriteLine(test.council.Pending.Request);
         test.council.Receive(test.game, Date(0), Console.ReadLine());
         Check(!test.council.Enabled() && investor.Money == 399700000 && store.Cut == .14f &&
-            test.council.History.Count == 4 && mix.Price == 85 && echo.Price == 100 &&
+            test.council.History.Count == 6 && lab.SpecResearch.Spec == "Audio" && sound.Expense == 35000 &&
+            sellerStudio.Money == 19965000 && mix.Price == 85 && echo.Price == 100 &&
             studio.ProjectQueue.Count == 1 && studio.ProjectQueue[0].SequelTo == echo &&
             studio.Money == 49990000, "Companion round trip failed");
     }
 
     public static void Run()
     {
+        new IntrigueTests().AccountsAndCampaigns();
+        new IntrigueTests().ReleaseControl();
+        new IntrigueTests().Research();
+        new IntrigueTests().Succession();
+        new IntrigueTests().HiringPoolChanges();
         new IntrigueTests().ProductStrategy();
         new IntrigueTests().ProductProtections();
         new IntrigueTests().Consent();
         new IntrigueTests().Reject();
         new IntrigueTests().Stocks();
         new IntrigueTests().Protections();
-        Console.WriteLine("Passed: executive consent, market entry, sequels, repricing, funding, investments, stale orders and reloads.");
+        Console.WriteLine("Passed: executive consent, accounts, launches, campaigns, research, succession, development, pricing, investments, stale orders and reloads.");
     }
 }

@@ -4,25 +4,19 @@ using System.Text;
 
 namespace QoLInc
 {
-    // IDs are local to a single meeting. A model cannot name a global game
-    // object or substitute another executive's product.
-    internal abstract class ProductOrder
+    internal abstract class ProductOrder : ExecutiveOrder
     {
-        public readonly SimulatedCompany Company;
         protected readonly SoftwareType Type;
         protected readonly SoftwareCategory Category;
         protected readonly SoftwareProduct Product;
 
         protected ProductOrder(SimulatedCompany company, SoftwareType type, SoftwareCategory category, SoftwareProduct product)
+            : base(company)
         {
-            Company = company;
             Type = type;
             Category = category;
             Product = product;
         }
-
-        public abstract bool Accepts(string kind, uint amount);
-        public abstract string Execute(MarketSimulation market, SDateTime now, uint amount);
 
         protected bool Owned(MarketSimulation market)
         {
@@ -68,7 +62,7 @@ namespace QoLInc
 
     internal class ProductDesk
     {
-        private readonly List<ProductOrder> orders = new List<ProductOrder>();
+        private readonly List<ExecutiveOrder> orders = new List<ExecutiveOrder>();
         private readonly Dictionary<SoftwareCategory, List<SoftwareProduct>> markets =
             new Dictionary<SoftwareCategory, List<SoftwareProduct>>();
 
@@ -85,10 +79,10 @@ namespace QoLInc
             }
         }
 
-        public ProductOrder Resolve(Decision decision, uint target)
+        public ExecutiveOrder Resolve(Decision decision, uint target)
         {
             if (target == 0 || target > orders.Count) return null;
-            ProductOrder order = orders[(int)target - 1];
+            ExecutiveOrder order = orders[(int)target - 1];
             return order.Company == decision.Actor.Company && order.Accepts(decision.Kind, decision.Amount) ? order : null;
         }
 
@@ -109,8 +103,9 @@ namespace QoLInc
             Meeting.Row(output, "opportunity", order.Company.ID, orders.Count, label, Meeting.Encode(predecessor));
         }
 
-        public void Report(StringBuilder output, MarketSimulation market, SimulatedCompany company, SDateTime now)
+        public void Report(StringBuilder output, GameSettings game, SimulatedCompany company, SDateTime now)
         {
+            MarketSimulation market = game.simulation;
             foreach (SimulatedCompany.ProductPrototype project in company.Releases) Project(output, company.ID, project, false);
             foreach (SimulatedCompany.ProductPrototype project in company.ProjectQueue) Project(output, company.ID, project, true);
             foreach (SoftwareType type in market.SoftwareTypes.Values)
@@ -152,6 +147,7 @@ namespace QoLInc
                             leader == null ? 0 : leader.Userbase, leader == null ? 0 : leader.Price);
                 }
             }
+            Operations.Report(output, orders, game, company, now);
         }
     }
 }

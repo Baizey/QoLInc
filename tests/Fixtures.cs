@@ -22,7 +22,18 @@ struct SDateTime
     }
     public static int Clock = 10 * 60;
     public static SDateTime Now() { return FromInt(Clock); }
-    public int ToInt() { return minutes; }
+    public int ToInt() { return minutes + (Year * 12 + Month) * GameSettings.DaysPerMonth * 1440; }
+    public static bool operator >(SDateTime a, SDateTime b) { return a.ToInt() > b.ToInt(); }
+    public static bool operator <(SDateTime a, SDateTime b) { return a.ToInt() < b.ToInt(); }
+    public static SDateTime operator +(SDateTime date, int months)
+    {
+        date.Month += months;
+        date.Year += date.Month / 12;
+        date.Month %= 12;
+        return date;
+    }
+    public static int GetMonthsFlat(SDateTime start, SDateTime end) { return (end.Year - start.Year) * 12 + end.Month - start.Month; }
+    public static float GetMonths(SDateTime start, SDateTime end) { return GetMonthsFlat(start, end); }
     public static SDateTime FromInt(int time) { return new SDateTime { minutes = time }; }
 }
 
