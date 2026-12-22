@@ -67,6 +67,7 @@ test("pairs receipts and later observations by actor, not array order or tempora
   const path = await scratch(t);
   const log = await openJournal(path, model, "rehearsal");
   const later = turn(1, "01/1991");
+  later.calls = 4;
   Object.assign(later.briefing.actor, { cash: 1123.5, fans: 24 });
   later.reports.push({ name: "inspect_stores", data: [{ owner: "Firm 1", share: 0.42 }] },
     { name: "inspect_operations", data: { launches: [], campaigns: [], research: [], candidates: [], staff: [],
@@ -74,6 +75,7 @@ test("pairs receipts and later observations by actor, not array order or tempora
   Object.assign(later.order, { kind: "hold", target: 0, amount: 0, checkpoint: "" });
   const failed = turn(2, "01/1991");
   failed.order = null;
+  failed.calls = 1;
   try {
     await log.proposals(first, [turn(1), turn(2)]);
     await log.receipt(first, [result(2, "rejected", 1000), result(1)]);
@@ -87,7 +89,8 @@ test("pairs receipts and later observations by actor, not array order or tempora
   assert.match(review, /strategy \(retained\): "Win audio\."/);
   assert.match(review, /checkpoint \(retained\): "Check sales\."/);
   assert.match(review, /APPLIED: "Outcome 1" · cash after batch 900\n +→ 01\/1991 cash 1123.5 \(\+123.5; \+223.5 since batch\) · fans 24 \(-6\)/);
-  assert.match(review, /cut 1500 bp · share 42.00%.*last closed sales 210/);
+  assert.match(review, /4 calls · cut 1500 bp · share 42.00%.*last closed sales 210/);
+  assert.match(review, /1 call · cut 1500 bp/);
   assert.match(review, /REJECTED: "Outcome 2"/);
   assert.match(review, /No proposal .*\n +ERROR: "Outcome 2"/);
   assert.match(review, /HELD: "Outcome 1"/);

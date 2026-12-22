@@ -57,7 +57,7 @@ node companion/replay.mjs "$HOME/boardroom-test.jsonl"
 
 The scripted run defaults to three months. Run at least four to see the stale fee proposal, price change, advertising and research. Without `--record` its test file is temporary.
 
-For a **live ChatGPT trial on synthetic companies**, install the companion dependencies below, then explicitly run `bash check.sh --rehearse --live-model gpt-6-luna --rounds 1 --record "$HOME/boardroom-live.jsonl"` from the repository root. This uses your plan immediately after login (one month by default; up to six model calls per synthetic month). There is no in-game confirmation in this mode. It tests decision-making, not Unity, real development speed, sales or research completion.
+For a **live ChatGPT trial on synthetic companies**, install the companion dependencies below, then explicitly run `bash check.sh --rehearse --live-model gpt-6-luna --rounds 1 --record "$HOME/boardroom-live.jsonl"` from the repository root. This uses your plan immediately after login (one month by default; two executives aim for three calls each, with a combined worst case of 24 per month). There is no in-game confirmation in this mode. It tests decision-making, not Unity, real development speed, sales or research completion.
 
 ### Connect your ChatGPT plan
 
@@ -72,14 +72,14 @@ node index.mjs --game "$HOME/.local/share/Steam/steamapps/common/Software Inc" -
 
 1. Open the link printed by the companion and sign in with ChatGPT. This uses Pi AI's `openai-codex` OAuth provider directly. No Codex CLI, Pi account files, or API key. The login lives in memory until the companion exits. The model list is the packaged catalog; actual access and usage limits depend on your plan. Pick an explicit ID; no automatic substitution.
 2. Wait for **Ready**, then open **Market → Corporate Intrigue**. Add one or more rivals and choose **Start Codex → Confirm**. Keep the game paused for the first meeting. Check **Activity** for the order and the executive's explanation.
-3. The first meeting starts immediately unless a meeting already ran this month. Subsequent meetings occur monthly, even with the window closed. One meeting per launch by default; `--rounds` accepts 1–12. Each selected executive can make up to three model calls per meeting and submit one action. Multiple executives run concurrently. A failed turn stops further meetings; other valid decisions in that batch can still take effect.
+3. The first meeting starts immediately unless a meeting already ran this month. Subsequent meetings occur monthly, even with the window closed. One meeting per launch by default; `--rounds` accepts 1–12. Each executive is asked to finish in three model responses or fewer, including one final action. Further investigation is allowed. A runaway executive stops after 12 calls with no fallback action. Executives run concurrently under a shared 110-second meeting timeout. A failed turn stops further meetings; other valid decisions in that batch can still take effect.
 4. **Stop Codex** cancels pending game actions; Ctrl+C exits the companion. Already sent requests may count toward your plan. A lost connection or expired meeting never triggers a fallback move. Loading a save requires fresh selection and confirmation.
 
 ### Optional decision journal
 
 For the installed game, add `--record "$HOME/boardroom-game.jsonl"` to the companion command. Look for **local log** at in-game confirmation. Recording is off by default. Choose a new file each run. Logs contain private game data in plaintext (created with mode `0600` on Linux); keep them outside the mod and delete them when done. Stopping or rewinding a save does not erase the file.
 
-`node companion/replay.mjs FILE` works offline. Each JSONL proposal batch contains the model ID, meeting ID, each executive’s briefing, the reports requested, public rationale, proposed plan changes and order. The matching game receipt records applied, held, rejected, skipped or failed orders and post-batch cash where available. A missing receipt is **unconfirmed**. No raw model responses, hidden reasoning, credentials, full settings or game saves are recorded.
+`node companion/replay.mjs FILE` works offline. Each JSONL proposal batch contains the model ID, meeting ID, each executive’s briefing, model call attempts (not billing data), the reports requested, public rationale, proposed plan changes and order. The matching game receipt records applied, held, rejected, skipped or failed orders and post-batch cash where available. A missing receipt is **unconfirmed**. No raw model responses, hidden reasoning, credentials, full settings or game saves are recorded.
 
 Compare a proposal to the next observation for that same lead. Cash changes include other companies’ actions and vanilla simulation. The journal cannot establish causation or calculate what a different decision would have earned. A decision to queue a product or request a release does not establish that it shipped.
 
