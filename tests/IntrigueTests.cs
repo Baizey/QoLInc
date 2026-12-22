@@ -294,8 +294,40 @@ partial class IntrigueTests
             resumed.History.Count == 12 && !resumed.Enabled(), "Did not preserve independent plans after reload");
     }
 
+    void Receipts()
+    {
+        SimulatedCompany buyer = Rival(2, 200);
+        SimulatedCompany seller = Rival(3, 10);
+        SimulatedCompany issuer = Rival(4, 30);
+        SimulatedCompany owner = Rival(5, 40);
+        SimulatedCompany successor = Rival(6, 50);
+        DistributionPlatform shop = Store(owner, .15f, .25f);
+        Stake(issuer, seller, 1000);
+        Start(owner);
+        Check(council.Receive(game, Date(0), Reply(Order("5 hold 0 0"))) == null, "Receipt without logging opt-in");
+        council.Stop("Test");
+        foreach (SimulatedCompany firm in new SimulatedCompany[] { buyer, seller, issuer, successor })
+            council.Selected.Add(firm, firm.LeadDesigner);
+        council.Start(game, Date(1), Session + ":record");
+        string id = council.Pending.Id;
+        string reply = Reply(String.Join("\n", new string[] { Order("3 hold 0 0"), Order("2 buy 1 100"), Order("4 error 0 0"),
+            Order("5 cut 0 1400"), Order("6 hold 0 0") }));
+        shop.Cut = .17f;
+        successor.LeadDesigner = new Employee { Name = "Replacement" };
+        Check(council.Receive(game, Date(1), reply.Replace(id, "unrelated")) == null, "Acknowledged stale meeting");
+        string receipt = council.Receive(game, Date(1), reply);
+        Check(receipt.StartsWith(Session + ":" + id + ":receipt:last:") && !council.Enabled(), "Unbound receipt or runaway session");
+        string rows = ReadField(receipt.Split(':')[4]);
+        Check(rows.Contains("3\theld\t" + Meeting.Encode("Held") + "\t10300000\n") &&
+            rows.Contains("2\tapplied\t") && rows.Contains("\t199700000\n") && rows.Contains("4\terror\t") &&
+            rows.Contains("5\trejected\t") && rows.Contains("6\tskipped\t") && !rows.Contains("50000000"),
+            "Receipt misrepresented outcome or final balances");
+        Check(council.Receive(game, Date(1), reply) == null, "Receipt replay");
+    }
+
     public static void Run()
     {
+        new IntrigueTests().Receipts();
         new IntrigueTests().LongTermPlans();
         new IntrigueTests().MemorySafety();
         new IntrigueTests().RecordIsolation();

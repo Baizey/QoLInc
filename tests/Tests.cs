@@ -184,6 +184,7 @@ class Tests
 
     static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--rehearse") { IntrigueTests.Rehearse(); return; }
         if (args.Length == 1 && args[0] == "--bridge") { IntrigueTests.Bridge(); return; }
         for (int start = 0; start < 24; start++)
         {

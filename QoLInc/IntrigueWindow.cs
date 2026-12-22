@@ -9,7 +9,9 @@ namespace QoLInc
     {
         private const int PageSize = 8;
         private readonly RivalCouncil council;
-        private readonly Action change;
+        private readonly Func<string> greeting;
+        private readonly Action<string> change;
+        private string offered;
         private readonly Button[] select = new Button[PageSize];
         private readonly Executive[] bound = new Executive[PageSize];
         private readonly Text[] people = new Text[PageSize];
@@ -23,8 +25,9 @@ namespace QoLInc
         private Vector2 size;
         private float refreshAt;
 
-        public IntrigueWindow(RivalCouncil council, Action change)
+        public IntrigueWindow(RivalCouncil council, Func<string> greeting, Action<string> change)
         {
+            this.greeting = greeting;
             this.change = change;
             this.council = council;
         }
@@ -74,10 +77,14 @@ namespace QoLInc
             if (!Visible() || !QoLMeta.Playing() || !RivalCouncil.Available(GameSettings.Instance)) return;
             if (confirm || council.Enabled())
             {
-                change();
+                change(offered);
                 confirm = false;
             }
-            else confirm = true;
+            else
+            {
+                offered = greeting();
+                confirm = true;
+            }
             Refresh();
         }
 
@@ -136,7 +143,8 @@ namespace QoLInc
             toggle.GetComponentInChildren<Text>().text = council.Enabled() ? "Stop Codex" : confirm ? "Confirm" : "Start Codex";
             toggle.interactable = council.Enabled() || council.Selected.Count > 0;
             ManagerUI.Place(status, 268, 3, size.x - 278, 40);
-            status.text = confirm ? "Share plans, accounts, staff, R&D and market data monthly via ChatGPT (OpenAI)?\nLead changes, launches, R&D, trades, spending, prices and existing deal fees persist." :
+            string logging = offered != null && offered.EndsWith(":record") ? " + local log" : "";
+            status.text = confirm ? "Share plans, accounts, staff, R&D and markets monthly via ChatGPT (OpenAI)" + logging + "?\nLead changes, launches, R&D, trades, spending, prices and existing deal fees persist." :
                 council.Selected.Count + "/" + RivalCouncil.Limit + " selected    ·    " + council.Status;
             List<Executive> plans = history ? null : RivalCouncil.Executives(GameSettings.Instance);
             if (!history) plans.Sort(Compare);

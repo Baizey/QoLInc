@@ -62,7 +62,7 @@ test("isolates the actor, gives Pi both requested reports and accepts the model'
     assert.equal(system.role, "system");
     assert.match(system.content, /untrusted/i);
     assert.ok(!system.content.includes(actor.memory));
-    assert.deepEqual(system.toolsAdded.map(t => t.name).sort(), ["buy", "cut", "hold", "inspect_stores", "list_investments"]);
+    assert.deepEqual(system.toolsAdded.map(t => t.name).sort(), [...(turns ? ["buy"] : []), "cut", "hold", "inspect_stores", "list_investments"]);
     for (const { parameters } of system.toolsAdded) {
       assert.deepEqual(parameters, JSON.parse(JSON.stringify(parameters)));
       assert.equal(parameters.type, "object");
@@ -136,9 +136,13 @@ test("cut is unavailable without an open store and bounded by both absolute and 
 
 test("buy requires a unique quote for this buyer and a valid integer share count", async () => {
   const buy = (target, amount) => call("buy", { target, amount, ...minutes });
-  for (const target of [45, 99, 44.1, "44", null]) await assert.rejects(once(buy(target, 1)), /target|quote/);
-  for (const amount of [0, -1, 0.5, 26, "1", true, NaN, Infinity]) await assert.rejects(once(buy(44, amount)), /amount|share/);
-  await assert.rejects(decide({ ...snapshot, quotes: [quote, quote] }, actor, async () => reply(buy(44, 1))), /quote/);
+  const afterReport = (block, quotes = snapshot.quotes) => decide({ ...snapshot, quotes }, actor,
+    async ({ messages }) => reply(messages.length === 1 ? call("list_investments", {}, "read") : block));
+  await assert.rejects(once(buy(44, 1)), /Unavailable/);
+  for (const target of [45, 99, 44.1, "44", null]) await assert.rejects(afterReport(buy(target, 1)), /target|quote/);
+  for (const amount of [0, -1, 0.5, 26, "1", true, NaN, Infinity]) await assert.rejects(afterReport(buy(44, amount)), /amount|share/);
+  await assert.rejects(afterReport(buy(44, 1), [quote, quote]), /quote/);
+  await assert.rejects(afterReport(call("buy", { amount: 1, ...minutes })), /arguments/);
 });
 
 test("a product action unlocks only after its own report, even across three responses", async () => {
@@ -332,7 +336,7 @@ test("rejects malformed, inherited, extra and missing arguments, including Pi's 
   for (const block of [
     call("hold", null), call("hold", [minutes]), call("hold", Object.create(minutes)), call("hold", { ...minutes, amount: 0 }),
     call("hold", { ...minutes, get note() { return minutes.note; } }), call("hold", { memo: minutes.note }), call("cut", minutes),
-    call("buy", { amount: 1, ...minutes }), call("inspect_stores", { buyer: 9 }),
+    call("inspect_stores", { buyer: 9 }),
     { ...call("list_investments"), argumentsError: "malformed JSON" },
   ]) await assert.rejects(once(block), /arguments/);
 });

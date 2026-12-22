@@ -34,7 +34,7 @@ The game supplies the last attempted result and the last six applied actions wit
 
 - **Research markets:** Compare category recognition, active users, leading products and prices. The executive can commission a new IP or a sequel in an unlocked software market the company supports. It must read the available opportunities first.
 - **Inspect portfolio:** Review the company's releases, lifetime units, active users, current projects and expected dates. The executive can change an eligible product's price by up to 20% within 50–150% of its original price. Subscriptions, hardware, traded IP and published deals are excluded from repricing.
-- **Inspect stores and investments:** Compare fees, change the company's own store fee, inspect eligible minority stakes or buy shares. The executive can also hold and explain why. Its next briefing includes the change in cash since its previous successful turn, including transfers and other spending.
+- **Inspect stores and investments:** Compare fees, change the company's own store fee, inspect eligible minority stakes and buy shares from a quote seen this meeting. The executive can also hold and explain why. Its next briefing includes the change in cash since its previous successful turn, including transfers and other spending.
 
 **Inspect operations** unlocks additional decisions for that executive:
 
@@ -45,6 +45,19 @@ The game supplies the last attempted result and the last six applied actions wit
 - **Appoint:** Rival staffing is modeled through payroll and capacity. The only individual hire is a new lead designer. Between projects, an eligible executive may step down for a qualified, more creative free agent. The signing and a month's salary must fit within 10% of cash. No player bids, protected severance contracts or poaching. A leadership change ends the session and requires fresh selection and confirmation.
 
 A development order uses the game's own project queue. Newly founded studios handle their first launch themselves. Designer-owned sequels require the original designer to remain in charge. The order uses existing research and respects the company's framework policy. It needs an empty queue, no current project in that category and valid platforms, technology and dependencies. Some opportunities can fail those checks at execution. The game generates features, name, launch price and quality. New IP uses outright sales; sequels retain the predecessor's billing model. Premarketing immediately costs up to 10% of company cash. Production starts as capacity opens, with native expenses and scheduling. Projects remain in the save when you stop Codex.
+
+### Rehearse and review decisions
+
+From the repository root, exercise two synthetic companies over 1–12 meetings. This uses the regular Node mailbox, executive tools, C# validation and plan memory with scripted model replies and a small simulated economy. It requires the same installed game assemblies and .NET SDK as `check.sh`, plus Node 22.19+. The game can stay open. No sign-in, provider request, real save or installed mod directory is used.
+
+```bash
+bash check.sh --rehearse --rounds 12 --record "$HOME/boardroom-test.jsonl"
+node companion/replay.mjs "$HOME/boardroom-test.jsonl"
+```
+
+The scripted run defaults to three months. Run at least four to see the stale fee proposal, price change, advertising and research. Without `--record` its test file is temporary.
+
+For a **live ChatGPT trial on synthetic companies**, install the companion dependencies below, then explicitly run `bash check.sh --rehearse --live-model gpt-6-luna --rounds 1 --record "$HOME/boardroom-live.jsonl"` from the repository root. This uses your plan immediately after login (one month by default; up to six model calls per synthetic month). There is no in-game confirmation in this mode. It tests decision-making, not Unity, real development speed, sales or research completion.
 
 ### Connect your ChatGPT plan
 
@@ -61,6 +74,14 @@ node index.mjs --game "$HOME/.local/share/Steam/steamapps/common/Software Inc" -
 2. Wait for **Ready**, then open **Market → Corporate Intrigue**. Add one or more rivals and choose **Start Codex → Confirm**. Keep the game paused for the first meeting. Check **Activity** for the order and the executive's explanation.
 3. The first meeting starts immediately unless a meeting already ran this month. Subsequent meetings occur monthly, even with the window closed. One meeting per launch by default; `--rounds` accepts 1–12. Each selected executive can make up to three model calls per meeting and submit one action. Multiple executives run concurrently. A failed turn stops further meetings; other valid decisions in that batch can still take effect.
 4. **Stop Codex** cancels pending game actions; Ctrl+C exits the companion. Already sent requests may count toward your plan. A lost connection or expired meeting never triggers a fallback move. Loading a save requires fresh selection and confirmation.
+
+### Optional decision journal
+
+For the installed game, add `--record "$HOME/boardroom-game.jsonl"` to the companion command. Look for **local log** at in-game confirmation. Recording is off by default. Choose a new file each run. Logs contain private game data in plaintext (created with mode `0600` on Linux); keep them outside the mod and delete them when done. Stopping or rewinding a save does not erase the file.
+
+`node companion/replay.mjs FILE` works offline. Each JSONL proposal batch contains the model ID, meeting ID, each executive’s briefing, the reports requested, public rationale, proposed plan changes and order. The matching game receipt records applied, held, rejected, skipped or failed orders and post-batch cash where available. A missing receipt is **unconfirmed**. No raw model responses, hidden reasoning, credentials, full settings or game saves are recorded.
+
+Compare a proposal to the next observation for that same lead. Cash changes include other companies’ actions and vanilla simulation. The journal cannot establish causation or calculate what a different decision would have earned. A decision to queue a product or request a release does not establish that it shipped.
 
 **Privacy:** Confirmation allows the companion to send OpenAI the in-game date, selected company names, lead names, traits, creativity, business savvy, cash, treasury changes, fans, store fees, portfolio counts, owned rival stakes and their valuations, active and queued projects, ongoing research, prior minutes, strategy, milestones, lessons and dated action outcomes. Inspection tools can send monthly accounts, lead and candidate ages, creativity, salary and hiring costs, capacity, research fields and dates, advertising targets and budgets, project progress, product and project names, release dates, sales, prices, user counts, market leaders (including your company), category recognition, store names, owners (including yours), shares and commissions, and eligible stock quotes with issuer/holder names, prices, fans and ownership figures. Only game tools are offered. No shell, browser or file tools. No save files or ChatGPT credentials are passed through the mod.
 

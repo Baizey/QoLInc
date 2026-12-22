@@ -8,7 +8,7 @@ namespace QoLInc
         private const string Mailbox = "IntrigueRequest";
         private RivalCouncil council = new RivalCouncil();
         private MarketTool tool;
-        private float pollAt, deadline;
+        private float pollAt, deadline, clearAt;
         private bool posted;
 
         public override void OnActivate()
@@ -29,7 +29,7 @@ namespace QoLInc
         private void Detach()
         {
             council.Stop("Codex off");
-            SyncRequest();
+            SyncRequest(null);
             if (tool != null) tool.Detach();
             tool = null;
         }
@@ -64,31 +64,34 @@ namespace QoLInc
             catch (Exception) { return null; } // Companion absent or interrupted.
         }
 
-        private void Toggle()
+        private void Toggle(string greeting)
         {
             if (council.Enabled()) council.Stop("Codex off");
-            else council.Start(GameSettings.Instance, SDateTime.Now(), Reply());
-            SyncRequest();
+            else if (Reply() != greeting) council.Stop("Companion changed · Confirm again");
+            else council.Start(GameSettings.Instance, SDateTime.Now(), greeting);
+            SyncRequest(null);
         }
 
-        private void SyncRequest()
+        private void SyncRequest(string receipt)
         {
             bool pending = council.Pending != null;
-            if (posted == pending) return;
+            if (posted == pending && clearAt == 0) return;
             posted = pending;
             if (pending) deadline = Time.realtimeSinceStartup + 125f;
-            SaveSetting(Mailbox, pending ? council.Pending.Request : "idle");
+            clearAt = receipt == null ? 0 : Time.realtimeSinceStartup + 5f;
+            SaveSetting(Mailbox, pending ? council.Pending.Request : receipt ?? "idle");
         }
 
         private void MonthPassed(object sender, EventArgs args)
         {
             if (!council.Enabled() || !QoLMeta.Playing()) return;
             council.Begin(GameSettings.Instance, SDateTime.Now());
-            SyncRequest();
+            SyncRequest(null);
         }
 
         private void LateUpdate()
         {
+            if (clearAt > 0 && Time.realtimeSinceStartup >= clearAt) SyncRequest(null);
             if (!QoLMeta.Playing() || HUD.Instance == null || !RivalCouncil.Available(GameSettings.Instance))
             {
                 if (tool != null || council.Enabled()) Detach();
@@ -97,13 +100,14 @@ namespace QoLInc
             if (posted && Time.realtimeSinceStartup >= pollAt)
             {
                 pollAt = Time.realtimeSinceStartup + .5f;
+                string receipt = null;
                 if (pollAt > deadline) council.Stop("Timed out · Check the companion");
-                else council.Receive(GameSettings.Instance, SDateTime.Now(), Reply());
-                SyncRequest();
+                else receipt = council.Receive(GameSettings.Instance, SDateTime.Now(), Reply());
+                SyncRequest(receipt);
             }
             if (tool == null)
                 tool = new MarketTool("Corporate Intrigue", "Choose rival executives for Codex.",
-                    delegate { return new IntrigueWindow(council, Toggle); });
+                    delegate { return new IntrigueWindow(council, Reply, Toggle); });
             tool.Update(HUD.Instance);
         }
     }
