@@ -43,7 +43,7 @@ test("Pi converts the briefing and game-only tools into a Luna subscription requ
     transport: "sse", maxRetries: 0, fetch: () => { throw new Error("offline"); },
     onPayload(payload) { body = payload; throw new Error("captured"); },
   });
-  await assert.rejects(decide({ month: "01/1990", stores: [], quotes: [] }, { id: 2, cut: 1500 }, intercept), /captured/);
+  await assert.rejects(decide({ month: "01/1990", stores: [], quotes: [] }, { id: 2, cut: 1500 }, intercept), /Provider request failed/);
   assert.equal(body.model, "gpt-6-luna");
   assert.equal(body.store, false);
   assert(body.input.some(item => item.role === "developer"));
@@ -68,7 +68,7 @@ test("Pi converts the briefing and game-only tools into a Luna subscription requ
       type: "toolCall", name, id: "call_" + i + "|fc_" + i, arguments: {},
     })),
   };
-  await assert.rejects(decide(meeting, { id: 2, cut: null }, consult), /captured/);
+  await assert.rejects(decide(meeting, { id: 2, cut: null }, consult), /Provider request failed/);
   const unlocked = body.input.find(item => item.type === "additional_tools").tools;
   assert.deepEqual(unlocked.map(tool => tool.name).sort(), [
     "appoint", "buy", "delay", "develop", "hold", "inspect_operations", "inspect_portfolio", "inspect_stores",

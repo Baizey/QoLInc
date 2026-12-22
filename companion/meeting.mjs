@@ -1,4 +1,5 @@
 import { isUtf8 } from "node:buffer";
+import { issueText, providerFault, TurnFault } from "./failures.mjs";
 import { decide, planLimits, validLine } from "./executive.mjs";
 
 export const concurrentExecutives = 6;
@@ -147,24 +148,29 @@ export function request(settings, session) {
 }
 
 export async function convene(snapshot, complete, signal, record = false) {
-  let failed = false;
+  const failures = [];
+  async function ask(context, turnSignal) {
+    try { return await complete(context, turnSignal); }
+    catch (error) { throw providerFault(error); }
+  }
   const turns = record ? snapshot.actors.map(() => ({ reports: [], order: null })) : undefined;
   const rows = new Array(snapshot.actors.length);
   async function run(actor, index) {
     const trace = turns?.[index];
+    const timeout = AbortSignal.timeout(110_000);
     try {
       // Queueing time does not consume this executive's deadline. Stop still
       // applies to both the active conversations and everyone waiting.
-      const timeout = AbortSignal.timeout(110_000);
       const turnSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-      const order = await decide(snapshot, actor, complete, turnSignal, trace);
+      const order = await decide(snapshot, actor, ask, turnSignal, trace);
       if (trace) trace.order = order;
       return [actor.id, order.kind, order.target, order.amount, encode(order.note),
         encode(order.strategy), encode(order.checkpoint), encode(order.lessons)].join("\t");
-    } catch {
-      // Do not forward provider diagnostics, prompts or authentication material to the game.
-      failed = true;
-      return [actor.id, "error", 0, 0, encode("No valid decision returned."), "", "", ""].join("\t");
+    } catch (error) {
+      const issue = timeout.aborted ? "timeout" : error instanceof TurnFault ? error.code : "internal";
+      failures.push({ actorId: actor.id, issue });
+      if (trace) trace.issue = issue;
+      return [actor.id, "error", 0, 0, encode(issueText(issue)), "", "", ""].join("\t");
     }
   }
   let next = 0;
@@ -177,5 +183,5 @@ export async function convene(snapshot, complete, signal, record = false) {
   // Preserve roster order for conflicting game actions, regardless of latency.
   await Promise.all(Array.from({ length: Math.min(concurrentExecutives, rows.length) }, worker));
   if (signal?.aborted) return null; // No partial result or journal after Stop.
-  return { failed, payload: encode(rows.join("\n")), turns };
+  return { failed: failures.length > 0, failures, payload: encode(rows.join("\n")), turns };
 }

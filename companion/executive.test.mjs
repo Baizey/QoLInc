@@ -365,10 +365,11 @@ test("no decisions inferred from prose, unsupported tools or ambiguous batches",
 test("provider errors, incomplete replies and cancellation never become decisions", async () => {
   const answer = reply(call("hold", minutes));
   for (const stopReason of ["error", "aborted", "length", "pending", "deferred"]) {
-    await assert.rejects(decide(snapshot, actor, async () => ({ ...answer, stopReason })), /Invalid executive response/);
+    await assert.rejects(decide(snapshot, actor, async () => ({ ...answer, stopReason })),
+      stopReason === "error" ? /Provider request failed/ : /Invalid executive response/);
   }
   const failure = { ...answer, stopReason: "error", errorMessage: "interrupted" };
-  await assert.rejects(decide(snapshot, actor, async () => failure), /interrupted/);
+  await assert.rejects(decide(snapshot, actor, async () => failure), /Provider request failed/);
   await assert.rejects(decide(snapshot, actor, async () => { throw new Error("offline"); }), /offline/);
   const controller = new AbortController();
   await assert.rejects(decide(snapshot, actor, async () => {

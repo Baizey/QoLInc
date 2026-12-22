@@ -1,3 +1,5 @@
+import { TurnFault, providerFault } from "./failures.mjs";
+
 // A runaway loop must eventually stop, even if the provider replies instantly.
 export const emergencyCallLimit = 12;
 
@@ -120,54 +122,56 @@ function meetingTools({ actor, continuity }, reports, seen) {
 
 function checkCall(call, tools, ids) {
   const tool = tools.find(t => t.name === call.name);
-  if (!tool) throw new Error("Unavailable executive tool");
-  if (typeof call.id !== "string" || !call.id.trim() || ids.has(call.id)) throw new Error("Invalid tool call id");
+  if (!tool) throw new TurnFault("tool");
+  if (typeof call.id !== "string" || !call.id.trim() || ids.has(call.id)) throw new TurnFault("id");
   ids.add(call.id);
 
   // Pi can return {} with argumentsError for malformed JSON, even for no-argument tools.
   const args = call.arguments;
   const { required, properties } = tool.parameters;
-  if (call.argumentsError !== undefined || !args || Object.getPrototypeOf(args) !== Object.prototype ||
+  if (call.argumentsError !== undefined) throw new TurnFault("json");
+  if (!args || Object.getPrototypeOf(args) !== Object.prototype ||
       Reflect.ownKeys(args).length !== required.length) {
-    throw new Error(`Invalid arguments for ${tool.name}`);
+    throw new TurnFault("arguments");
   }
   for (const key of required) {
     const property = Object.getOwnPropertyDescriptor(args, key);
-    if (!property?.enumerable || !Object.hasOwn(property, "value")) throw new Error(`Invalid arguments for ${tool.name}`);
+    if (!property?.enumerable || !Object.hasOwn(property, "value")) throw new TurnFault("arguments");
     const value = property.value;
     const { type, minimum = -Infinity, maximum = Infinity, minLength, maxLength, enum: choices } = properties[key];
     if (type === "string") {
-      if (!validLine(value, maxLength, minLength)) throw new Error(key === "note" ? "Invalid board minute" : `Invalid ${key}`);
+      if (!validLine(value, maxLength, minLength))
+        throw new TurnFault(typeof value === "string" && value.length > maxLength ? key + "Length" : key);
     } else if (!Number.isSafeInteger(value) || value < minimum || value > maximum || (choices && !choices.includes(value))) {
-      throw new Error(`Invalid ${tool.name} ${key}`);
+      throw new TurnFault(key);
     }
   }
 }
 
 function decision({ name: kind, arguments: args }, actor, reports) {
   const { target = 0, amount = 0, note, strategy, checkpoint, lessons } = args;
-  if (kind === "cut" && amount === actor.cut) throw new Error("Unchanged cut amount");
+  if (kind === "cut" && amount === actor.cut) throw new TurnFault("amount");
   if (kind === "buy") {
     const matches = reports.list_investments.filter(quote => quote.id === target);
     if (matches.length !== 1 || !Number.isFinite(matches[0].maxShares) || amount > matches[0].maxShares) {
-      throw new Error("Invalid investment quote or share count");
+      throw new TurnFault("quote");
     }
   }
   if (kind === "develop" && reports.research_markets.opportunities.filter(item => item.id === target).length !== 1) {
-    throw new Error("Invalid development target");
+    throw new TurnFault("target");
   }
   if (kind === "reprice") {
     const matches = reports.inspect_portfolio.releases.filter(item => item.id === target);
-    if (matches.length !== 1) throw new Error("Invalid reprice target");
+    if (matches.length !== 1) throw new TurnFault("target");
     const { minimum, maximum, price } = matches[0];
     // PriceOrder compares single-precision dollars, not rounded display cents.
     if (!Number.isSafeInteger(minimum) || !Number.isSafeInteger(maximum) || amount < minimum || amount > maximum ||
-        Math.fround(Math.fround(amount) / 100) === Math.fround(price)) throw new Error("Invalid reprice amount");
+        Math.fround(Math.fround(amount) / 100) === Math.fround(price)) throw new TurnFault("amount");
   }
   // checkCall already matched a unique, eligible target via the tool's enum.
   const { launches, campaigns } = reports.inspect_operations;
-  if (kind === "delay" && amount > launches.find(row => row.id === target).maxDelay) throw new Error("Invalid delay amount");
-  if (kind === "promote" && amount > campaigns.find(row => row.id === target).maxBudget) throw new Error("Invalid promote amount");
+  if (kind === "delay" && amount > launches.find(row => row.id === target).maxDelay) throw new TurnFault("amount");
+  if (kind === "promote" && amount > campaigns.find(row => row.id === target).maxBudget) throw new TurnFault("amount");
   return { kind, target, amount, note, strategy, checkpoint, lessons };
 }
 
@@ -226,15 +230,16 @@ export async function decide(snapshot, actor, complete, signal, trace) {
     if (trace) trace.calls = attempt;
     const reply = await complete({ systemPrompt, messages, tools }, signal);
     signal?.throwIfAborted();
-    if (reply?.errorMessage) throw new Error(reply.errorMessage);
+    if (reply?.stopReason === "length") throw new TurnFault("length");
+    if (reply?.errorMessage || reply?.stopReason === "error") throw providerFault(reply);
     if (reply?.role !== "assistant" || !["toolUse", "stop"].includes(reply.stopReason) || !Array.isArray(reply.content)) {
-      throw new Error(`Invalid executive response: ${reply?.stopReason}`);
+      throw new TurnFault("response");
     }
     const calls = reply.content.filter(block => block.type === "toolCall");
-    if (!calls.length) throw new Error("Executive made no tool call");
+    if (!calls.length) throw new TurnFault("missing");
     for (const call of calls) checkCall(call, tools, ids);
     if (calls.some(call => !Object.hasOwn(reports, call.name))) {
-      if (calls.length !== 1) throw new Error("Executive must call exactly one action alone");
+      if (calls.length !== 1) throw new TurnFault("mixed");
       return decision(calls[0], actor, reports);
     }
     for (const { name } of calls) {
@@ -246,5 +251,5 @@ export async function decide(snapshot, actor, complete, signal, trace) {
       content: [{ type: "text", text: JSON.stringify(reports[call.name]) }],
     }))];
   }
-  throw new Error("Executive reached the emergency call limit without a decision");
+  throw new TurnFault("budget");
 }

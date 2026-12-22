@@ -203,8 +203,9 @@ test("old public minutes and activity alone do not count as a plan", async () =>
     actorId: 3, strategy: "", checkpoint: "", lessons: "", revised: "", lastAttempt, actions: [],
   });
   assert.equal(result.failed, true);
-  const error = `error\t0\t0\t${encode("No valid decision returned.")}\t\t\t`;
-  assert.equal(decode(result.payload), `1\thold\t0\t0\t${encode("Wait.")}\t${updates}\n2\t${error}\n3\t${error}`);
+  const error = why => `error\t0\t0\t${encode(why)}\t\t\t`;
+  assert.equal(decode(result.payload), `1\thold\t0\t0\t${encode("Wait.")}\t${updates}\n` +
+    `2\t${error("Invalid strategy")}\n3\t${error("Invalid checkpoint")}`);
 });
 
 test("rejects malformed, unowned and duplicate continuity records", () => {
@@ -269,6 +270,30 @@ test("joins the six operations sections per actor and encodes exact operating or
   });
 });
 
+test("failure codes distinguish provider, tool and field failures without exposing untrusted content", async () => {
+  const { snapshot } = meeting();
+  for (const [issue, response] of [
+    ["length", { stopReason: "length", errorMessage: "secret" }],
+    ["access", { stopReason: "error", status: 401, errorMessage: "secret" }],
+    ["rate", { stopReason: "error", status: 429, errorMessage: "secret" }],
+    ["provider", { stopReason: "error", errorMessage: "secret" }],
+    ["response", { stopReason: "secret" }],
+    ["json", reply({ ...call("hold"), argumentsError: "secret" })],
+    ["missing", reply({ type: "text", text: "secret" })],
+    ["tool", reply(call("secret"))],
+    ["noteLength", reply(call("hold", { ...plan, note: "secret".repeat(30) }))],
+    ["mixed", reply(call("inspect_stores"), call("hold", { ...plan, note: "secret" }))],
+  ]) {
+    const result = await convene(snapshot, async () => response, undefined, true);
+    assert.deepEqual(result.failures, [{ actorId: 1, issue }]);
+    assert.equal(result.turns[0].issue, issue);
+    assert.equal(result.turns[0].order, null);
+    const row = decode(result.payload).split("\t");
+    assert.equal(row[1], "error");
+    assert.doesNotMatch(JSON.stringify(result) + decode(row[4]), /secret/);
+  }
+});
+
 test("a malformed operating order fails only its own turn without forwarding provider data", async () => {
   const { snapshot } = meeting(...operations, actor(2));
   const result = await convene(snapshot, async ({ messages }) => {
@@ -277,7 +302,7 @@ test("a malformed operating order fails only its own turn without forwarding pro
     return reply(call("promote", { target: 22, amount: 701, note: "Private diagnostic", ...plan }));
   });
   assert.equal(result.failed, true);
-  assert.equal(decode(result.payload), `1\terror\t0\t0\t${encode("No valid decision returned.")}\t\t\t\n` +
+  assert.equal(decode(result.payload), `1\terror\t0\t0\t${encode("Invalid action amount")}\t\t\t\n` +
     `2\thold\t0\t0\t${encode("Wait.")}\t${updates}`);
 });
 
