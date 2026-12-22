@@ -29,10 +29,21 @@ class DistributionPlatform
     public Company Owner;
     public SoftwareProduct Software;
     public float MarketShare;
+    public uint ActualUsers;
+    public SDateTime Founded;
+}
+
+class GameSettings
+{
+    public static int DaysPerMonth = 4;
+    public Company MyCompany;
+    public Dictionary<Company.TransactionCategory, Dictionary<string, float>> BillsNext = new Dictionary<Company.TransactionCategory, Dictionary<string, float>>();
+    public Dictionary<Company.TransactionCategory, Dictionary<string, float>> BillsCurrent = new Dictionary<Company.TransactionCategory, Dictionary<string, float>>();
 }
 
 class Company
 {
+    public enum TransactionCategory { Distribution, Deals }
     public DistributionPlatform Distribution;
     public string Name;
     public HashSet<WorkItem> WorkItems = new HashSet<WorkItem>();
@@ -53,6 +64,9 @@ class SoftwareProduct
     public SoftwareCategory Category;
     public bool Archived, PlayerArchived, IsMock, InHouse;
     public int FixableBugs, Userbase;
+    public uint PositiveReviews, NegativeReviews;
+    public float ReviewScore, Income;
+    public float GetLastDayIncome(bool gross) { return Income; }
     public bool SubscriptionBased;
     public uint UnitSum, SubscriptionSum, TotalPhysical;
     public uint GetTotalPhysicalSales() { return TotalPhysical; }

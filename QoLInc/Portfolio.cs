@@ -53,6 +53,9 @@ namespace QoLInc
         private readonly Dictionary<SoftwareProduct, DistributionPlatform> platforms =
             new Dictionary<SoftwareProduct, DistributionPlatform>();
         private Market stores;
+        private DistributionPlatform playerStore;
+        private double? storeNet;
+        private uint population;
         private readonly List<SoftwareProduct> releases = new List<SoftwareProduct>();
         private readonly HashSet<SoftwareProduct> expanded = new HashSet<SoftwareProduct>();
         public readonly List<ReleaseRow> Rows = new List<ReleaseRow>();
@@ -68,8 +71,12 @@ namespace QoLInc
                 !product.IsMock && !product.Archived && !product.InHouse;
         }
 
-        public void Refresh(IEnumerable<SoftwareProduct> products, Company player, IEnumerable<DistributionPlatform> distribution)
+        public void Refresh(IEnumerable<SoftwareProduct> products, Company player, IEnumerable<DistributionPlatform> distribution,
+            uint population, double? storeNet)
         {
+            playerStore = player.Distribution;
+            this.population = population;
+            this.storeNet = storeNet;
             markets.Clear();
             releases.Clear();
             platforms.Clear();
@@ -115,6 +122,22 @@ namespace QoLInc
                 return platform.MarketShare;
             long total = markets[product.Category].Users;
             return total > 0 ? (double)product.Userbase / total : 0;
+        }
+
+        public double? ReviewOrReach(SoftwareProduct product)
+        {
+            DistributionPlatform platform;
+            if (platforms.TryGetValue(product, out platform))
+                return population == 0 ? (double?)null : Math.Min(1, (double)platform.ActualUsers / population);
+            return product.PositiveReviews != 0 || product.NegativeReviews != 0 ? product.ReviewScore : (double?)null;
+        }
+
+        public double? PastDay(SoftwareProduct product)
+        {
+            DistributionPlatform platform;
+            if (platforms.TryGetValue(product, out platform))
+                return platform == playerStore ? storeNet : null;
+            return product.GetLastDayIncome(false);
         }
 
         public bool IsPlatform(SoftwareProduct product)
