@@ -13,10 +13,7 @@ namespace QoLInc
         public bool Enabled() { return session != null; }
         private string session;
         private int lastMonth = -1;
-        private Dictionary<uint, string> leaders = new Dictionary<uint, string>();
-        private Dictionary<uint, string> notes = new Dictionary<uint, string>();
-        private Dictionary<uint, double> cash = new Dictionary<uint, double>();
-        private Dictionary<uint, int> observed = new Dictionary<uint, int>();
+        private Dictionary<uint, BoardRecord> records = new Dictionary<uint, BoardRecord>();
         private Dictionary<uint, int> cooldown = new Dictionary<uint, int>();
 
         // Neither the old simulation toggle nor loading a save grants consent
@@ -25,10 +22,10 @@ namespace QoLInc
         {
             if (lastMonth < 0 && History.Count == 0) return;
             data["IntrigueMonth"] = lastMonth;
-            data["IntrigueLeaders"] = new Dictionary<uint, string>(leaders);
-            data["IntrigueNotes"] = new Dictionary<uint, string>(notes);
-            data["IntrigueCash"] = new Dictionary<uint, double>(cash);
-            data["IntrigueObserved"] = new Dictionary<uint, int>(observed);
+            Dictionary<uint, WriteDictionary> saved = new Dictionary<uint, WriteDictionary>();
+            foreach (KeyValuePair<uint, BoardRecord> entry in records)
+                if (entry.Value.Current()) saved.Add(entry.Key, entry.Value.Save());
+            data["IntrigueRecords"] = saved;
             data["IntrigueCooldown"] = new Dictionary<uint, int>(cooldown);
             data["IntrigueHistory"] = new List<string>(History);
         }
@@ -38,10 +35,7 @@ namespace QoLInc
             Stop("Select rivals · Start the Codex companion");
             Selected.Clear();
             lastMonth = data.Get("IntrigueMonth", -1);
-            leaders = new Dictionary<uint, string>(data.Get("IntrigueLeaders", new Dictionary<uint, string>()));
-            notes = new Dictionary<uint, string>(data.Get("IntrigueNotes", new Dictionary<uint, string>()));
-            cash = new Dictionary<uint, double>(data.Get("IntrigueCash", new Dictionary<uint, double>()));
-            observed = new Dictionary<uint, int>(data.Get("IntrigueObserved", new Dictionary<uint, int>()));
+            records = BoardRecord.Load(data);
             cooldown = new Dictionary<uint, int>(data.Get("IntrigueCooldown", new Dictionary<uint, int>()));
             History = new List<string>(data.Get("IntrigueHistory", new List<string>()));
         }
@@ -77,24 +71,11 @@ namespace QoLInc
             return list;
         }
 
-        public string Memory(Executive actor)
+        public BoardRecord RecordFor(Executive actor)
         {
-            string previous, note;
-            uint id = actor.Company.ID;
-            return leaders.TryGetValue(id, out previous) && previous == actor.Identity && notes.TryGetValue(id, out note)
-                ? note : "";
-        }
-
-        public double CashChange(Executive actor, int month, out int months)
-        {
-            uint id = actor.Company.ID;
-            double previous;
-            int date;
-            months = 0;
-            if (Memory(actor) == "" || !cash.TryGetValue(id, out previous) ||
-                !observed.TryGetValue(id, out date) || date >= month) return 0;
-            months = month - date;
-            return actor.Cash - previous;
+            BoardRecord record;
+            return records.TryGetValue(actor.Company.ID, out record) && record.Matches(actor)
+                ? record : new BoardRecord(actor.Identity);
         }
 
         public static int Month(SDateTime now) { return now.Year * 12 + now.Month; }
@@ -151,14 +132,8 @@ namespace QoLInc
             lastMonth = month;
             foreach (uint id in new List<uint>(cooldown.Keys))
                 if (month >= cooldown[id] || !game.simulation.Companies.ContainsKey(id)) cooldown.Remove(id);
-            foreach (uint id in new List<uint>(leaders.Keys))
-                if (!game.simulation.Companies.ContainsKey(id))
-                {
-                    leaders.Remove(id);
-                    notes.Remove(id);
-                    cash.Remove(id);
-                    observed.Remove(id);
-                }
+            foreach (uint id in new List<uint>(records.Keys))
+                if (!game.simulation.Companies.ContainsKey(id)) records.Remove(id);
             bool failed = false;
             foreach (Decision decision in decisions)
             {
@@ -193,12 +168,11 @@ namespace QoLInc
                 cooldown[company.ID] = cooldown[quote.Issuer.ID] = cooldown[quote.Holder.ID] = lastMonth + 3;
                 action = "Bought " + order.Amount + " shares of " + quote.Issuer.Name + " from " + quote.Holder.Name;
             }
-            if (action != null)
+            if (order.Kind != "error")
             {
-                leaders[company.ID] = actor.Identity;
-                cash[company.ID] = actor.Cash;
-                observed[company.ID] = lastMonth;
-                notes[company.ID] = action + ": " + order.Note;
+                BoardRecord record = RecordFor(actor);
+                record.Record(order, now, action);
+                records[company.ID] = record;
             }
             string result = order.Kind == "error" ? "Codex unavailable" : action ?? "Rejected · unavailable or changed";
             History.Insert(0, (now.Month + 1).ToString("00") + "/" + now.RealYear + "    " + company.Name + " · " +

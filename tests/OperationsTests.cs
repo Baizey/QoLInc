@@ -223,7 +223,7 @@ partial class IntrigueTests
         Check(owner.Searched && owner.LeadDesigner == free && free.MyEmployer == owner && incumbent.Dismissed && incumbent.Cleaned &&
             incumbent.MyEmployer == null && !game.simulation.FreeLeads.Contains(free) && owner.Money == 4918000,
             "Bad succession or hiring cost");
-        Check(!council.Enabled() && council.Selected.Count == 0 && council.Memory(RivalCouncil.Executives(game)[0]) == "",
+        Check(!council.Enabled() && council.Selected.Count == 0 && council.RecordFor(RivalCouncil.Executives(game)[0]).Minute == "",
             "Inherited Codex consent or memory");
     }
 }

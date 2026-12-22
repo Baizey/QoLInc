@@ -48,7 +48,14 @@ partial class IntrigueTests
 
     static string Order(string action)
     {
-        return action.Replace(' ', '\t') + "\t" + Meeting.Encode("Invest in R&D → grow.");
+        return action.Contains(" error ") ? Plan(action, "", "", "") :
+            Plan(action, "Grow our audio business over two years.", "Check unit sales by June.", "");
+    }
+
+    static string Plan(string action, string strategy, string checkpoint, string lessons)
+    {
+        return action.Replace(' ', '\t') + "\t" + Meeting.Encode("Invest in R&D → grow.") + "\t" +
+            Meeting.Encode(strategy) + "\t" + Meeting.Encode(checkpoint) + "\t" + Meeting.Encode(lessons);
     }
 
     string Reply(string orders)
@@ -91,9 +98,9 @@ partial class IntrigueTests
         RivalCouncil loaded = new RivalCouncil();
         loaded.Load(data);
         Check(loaded.Selected.Count == 0 && !loaded.Enabled() && loaded.History.Count == 1, "Resumed automatically");
-        Check(loaded.Memory(RivalCouncil.Executives(game)[0]).Contains("grow"), "No board memory");
+        Check(loaded.RecordFor(RivalCouncil.Executives(game)[0]).Minute.Contains("grow"), "No board memory");
         firm.LeadDesigner = new Employee { Name = "Successor" };
-        Check(loaded.Memory(RivalCouncil.Executives(game)[0]) == "", "Successor inherited personal notes");
+        Check(loaded.RecordFor(RivalCouncil.Executives(game)[0]).Minute == "", "Successor inherited personal notes");
         loaded.Selected.Add(firm, firm.LeadDesigner);
         loaded.Start(game, Date(0), Greeting);
         Check(loaded.Pending == null, "Replayed after reload");
@@ -272,10 +279,27 @@ partial class IntrigueTests
             sellerStudio.Money == 19965000 && mix.Price == 85 && echo.Price == 100 &&
             studio.ProjectQueue.Count == 1 && studio.ProjectQueue[0].SequelTo == echo &&
             studio.Money == 49990000, "Companion round trip failed");
+        WriteDictionary saved = new WriteDictionary();
+        test.council.Save(saved);
+        RivalCouncil resumed = new RivalCouncil();
+        resumed.Load(saved);
+        Check(!resumed.Enabled() && resumed.Selected.Count == 0, "Restored consent with strategy");
+        foreach (SimulatedCompany company in test.council.Selected.Keys) resumed.Selected.Add(company, company.LeadDesigner);
+        issuer.Money = 35000000; // Price changed while all trade participants are cooling down.
+        resumed.Start(test.game, Date(1), Greeting);
+        Console.WriteLine(resumed.Pending.Request);
+        resumed.Receive(test.game, Date(1), Console.ReadLine());
+        BoardRecord plan = resumed.RecordFor(new Executive(studio, test.game.simulation));
+        Check(plan.Strategy == "Plan for 6" && plan.Checkpoint == "Check progress in April" && plan.Lessons == "Observation 6" &&
+            resumed.History.Count == 12 && !resumed.Enabled(), "Did not preserve independent plans after reload");
     }
 
     public static void Run()
     {
+        new IntrigueTests().LongTermPlans();
+        new IntrigueTests().MemorySafety();
+        new IntrigueTests().RecordIsolation();
+        new IntrigueTests().LegacyMinute();
         new IntrigueTests().AccountsAndCampaigns();
         new IntrigueTests().ReleaseControl();
         new IntrigueTests().Research();

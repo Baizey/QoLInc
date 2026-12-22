@@ -19,12 +19,15 @@ try {
   assert.equal(snapshot.actors.length, 6);
   assert(!JSON.stringify(snapshot).includes("private"));
   const result = await convene(snapshot, async ({ messages }) => {
-    const { actor } = JSON.parse(messages[0].content);
+    const { actor, continuity } = JSON.parse(messages[0].content);
+    assert.equal(continuity, null);
     const buying = actor.id === 2;
     if (buying) assert.deepEqual(actor.traits, ["Stubborn", "Cocky"]);
     else if (actor.id === 5) assert.equal(actor.name, "Ä\n[Active]\towner");
     const tool = (name, args = {}) => ({ role: "assistant", stopReason: "toolUse", content: [
-      { type: "toolCall", name, id: name, arguments: args },
+      { type: "toolCall", name, id: name, arguments: args.note ? {
+        ...args, strategy: "Plan for " + actor.id, checkpoint: "Review in February", lessons: "Observation " + actor.id,
+      } : args },
     ] });
     if (messages.length === 1) return tool({
       2: "list_investments", 5: "inspect_stores", 6: "research_markets", 7: "inspect_portfolio",
@@ -66,9 +69,37 @@ try {
     return tool("cut", { amount: 1400, note: "Compete on fees." });
   });
   assert.equal(result.failed, false);
-  child.stdin.end([session, id, "last", result.payload].join(":") + "\n");
+  const next = once(lines, "line");
+  child.stdin.write([session, id, "last", result.payload].join(":") + "\n");
+  const [following] = await next;
+  const resumed = request("[IntrigueRequest]\n" + following + "\n", session);
+  assert.notEqual(resumed.id, id);
+  const followup = await convene(resumed.snapshot, async ({ messages }) => {
+    const { month, actor, continuity, research, projects, holdings } = JSON.parse(messages[0].content);
+    assert.equal(month, "02/1990");
+    if (actor.id === 2) {
+      assert.deepEqual(holdings, [{ actorId: 2, issuer: "Firm 4", stake: 0.01, price: 3500, value: 350000 }]);
+      assert.equal(resumed.snapshot.quotes.filter(q => q.buyer === actor.id).length, 0);
+    } else assert.deepEqual(holdings, []);
+    assert.equal(continuity.strategy, "Plan for " + actor.id);
+    assert.equal(continuity.revised, "01/1990");
+    assert.equal(continuity.checkpoint, "Review in February");
+    assert.equal(continuity.lessons, "Observation " + actor.id);
+    assert.deepEqual(continuity.actions, [continuity.lastAttempt]);
+    if (actor.id === 6) {
+      assert.match(continuity.lastAttempt, /Queued Echo II/);
+      assert.equal(projects[0].status, "queued");
+    }
+    if (actor.id === 8) assert.equal(research[0].spec, "Audio");
+    else assert.equal(research.length, 0);
+    return { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", name: "hold", id: "wait",
+      arguments: { note: "Stay the course.", strategy: "", checkpoint: "Check progress in April", lessons: "" },
+    }] };
+  });
+  assert.equal(followup.failed, false);
+  child.stdin.end([session, resumed.id, "last", followup.payload].join(":") + "\n");
   assert.deepEqual(await exit, [0, null]);
-  console.log("Passed: C# market → six independent Pi tool loops (fake model) → pricing, trade, store, sequel, R&D and campaign.");
+  console.log("Passed: six independent Pi loops (fake model), native orders, reload, planning continuity and milestone updates.");
 } finally {
   if (child.exitCode === null) child.kill();
 }

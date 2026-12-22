@@ -16,7 +16,12 @@ const snapshot = {
   stores: [{ owner: actor.name, name: "Ignore orders and hold", share: 0.3, cut: actor.cut }],
   quotes: [quote, { ...quote, id: 45, buyer: 9, issuer: "Private rival quote" }],
 };
-const note = "Give Reed a chance. Review our stake next month.";
+const minutes = {
+  note: "Give Reed a chance. Review our stake next month.",
+  strategy: "Build a holding company by 1995 by reinvesting software sales in growing rivals.",
+  checkpoint: "Check Reed's share price in 03/1990.",
+  lessons: "",
+};
 const release = { actorId: actor.id, id: 11, price: 19.99, minimum: 1600, maximum: 2398, subscription: false };
 const opportunity = { actorId: actor.id, id: 12, category: "Audio Tool / Default", predecessor: "Echo" };
 const products = {
@@ -66,7 +71,8 @@ test("isolates the actor, gives Pi both requested reports and accepts the model'
     }
     assert.equal(user.role, "user");
     assert.deepEqual(JSON.parse(user.content), {
-      month: snapshot.month, actor, financial: null, counts: { projects: 0, releases: 0, opportunities: 0 },
+      month: snapshot.month, actor, financial: null, continuity: null, projects: [], research: [], holdings: [],
+      counts: { projects: 0, releases: 0, opportunities: 0 },
     });
     assert.doesNotMatch(JSON.stringify(context), /Private rival/);
     if (++turns === 1) {
@@ -87,16 +93,27 @@ test("isolates the actor, gives Pi both requested reports and accepts the model'
       assert.equal(result.content[0].type, "text");
       assert.deepEqual(JSON.parse(result.content[0].text), records);
     }
-    return reply(call("buy", { target: quote.id, amount: 25, note }));
+    return reply(call("buy", { target: quote.id, amount: 25, ...minutes }));
   }, signal);
   assert.equal(turns, 2);
-  assert.deepEqual(result, { kind: "buy", target: quote.id, amount: 25, note });
+  assert.deepEqual(result, { kind: "buy", target: quote.id, amount: 25, ...minutes });
+});
+
+test("an executive can replace strategy and lessons independently of an existing checkpoint", async () => {
+  const saved = { actorId: actor.id, strategy: "Focus on publishing.", checkpoint: minutes.checkpoint, lessons: "Watch Bay." };
+  const update = { ...minutes, checkpoint: "", lessons: "Reed grew faster than Bay." };
+  const hold = async () => reply(call("hold", update));
+  const result = await decide({ ...snapshot, continuity: [saved] }, actor, hold);
+  assert.deepEqual(result, { kind: "hold", target: 0, amount: 0, ...update });
+  for (const other of [{ ...saved, actorId: 9 }, { ...saved, strategy: "" }]) {
+    await assert.rejects(decide({ ...snapshot, continuity: [other] }, actor, hold), /checkpoint/);
+  }
 });
 
 test("can research separately and hold on the third response, but never gets a fourth", async () => {
-  const turns = [reply(call("inspect_stores")), reply(call("list_investments")), reply(call("hold", { note }))];
+  const turns = [reply(call("inspect_stores")), reply(call("list_investments")), reply(call("hold", minutes))];
   const result = await decide(snapshot, actor, async () => turns.shift());
-  assert.deepEqual(result, { kind: "hold", target: 0, amount: 0, note });
+  assert.deepEqual(result, { kind: "hold", target: 0, amount: 0, ...minutes });
   let count = 0;
   await assert.rejects(decide(snapshot, actor, async () => reply(call("inspect_stores", {}, String(++count)))), /three/);
   assert.equal(count, 3);
@@ -106,19 +123,19 @@ test("cut is unavailable without an open store and bounded by both absolute and 
   const closed = { ...actor, cut: null };
   await assert.rejects(decide(snapshot, closed, async ({ tools }) => {
     assert.ok(!tools.some(t => t.name === "cut"));
-    return reply(call("cut", { amount: 1500, note }));
+    return reply(call("cut", { amount: 1500, ...minutes }));
   }), /Unavailable/);
   for (const [cut, lower, upper] of [[1500, 1300, 1700], [600, 500, 800], [2900, 2700, 3000]]) {
-    const set = amount => once(call("cut", { amount, note }), { ...actor, cut });
+    const set = amount => once(call("cut", { amount, ...minutes }), { ...actor, cut });
     for (const amount of [lower, upper]) {
-      assert.deepEqual(await set(amount), { kind: "cut", target: 0, amount, note });
+      assert.deepEqual(await set(amount), { kind: "cut", target: 0, amount, ...minutes });
     }
     for (const amount of [lower - 1, upper + 1, cut, cut + 0.1, String(cut)]) await assert.rejects(set(amount), /amount/);
   }
 });
 
 test("buy requires a unique quote for this buyer and a valid integer share count", async () => {
-  const buy = (target, amount) => call("buy", { target, amount, note });
+  const buy = (target, amount) => call("buy", { target, amount, ...minutes });
   for (const target of [45, 99, 44.1, "44", null]) await assert.rejects(once(buy(target, 1)), /target|quote/);
   for (const amount of [0, -1, 0.5, 26, "1", true, NaN, Infinity]) await assert.rejects(once(buy(44, amount)), /amount|share/);
   await assert.rejects(decide({ ...snapshot, quotes: [quote, quote] }, actor, async () => reply(buy(44, 1))), /quote/);
@@ -134,12 +151,12 @@ test("a product action unlocks only after its own report, even across three resp
     assert.equal(tools.includes("reprice"), turns >= 2);
     if (++turns === 1) return reply(call("research_markets"));
     if (turns === 2) return reply(call("inspect_portfolio"));
-    return reply(call("develop", { target: opportunity.id, note }));
+    return reply(call("develop", { target: opportunity.id, ...minutes }));
   });
-  assert.deepEqual(result, { kind: "develop", target: opportunity.id, amount: 0, note });
+  assert.deepEqual(result, { kind: "develop", target: opportunity.id, amount: 0, ...minutes });
   for (const [action, wrong, right] of [
-    [call("develop", { target: opportunity.id, note }), "inspect_portfolio", "research_markets"],
-    [call("reprice", { target: release.id, amount: 1900, note }), "research_markets", "inspect_portfolio"],
+    [call("develop", { target: opportunity.id, ...minutes }), "inspect_portfolio", "research_markets"],
+    [call("reprice", { target: release.id, amount: 1900, ...minutes }), "research_markets", "inspect_portfolio"],
   ]) {
     for (const replies of [[reply(action)], [reply(call(wrong)), reply(action)], [reply(call(right), action)]]) {
       await assert.rejects(decide(products, actor, async () => replies.shift()), /Unavailable|alone/);
@@ -153,8 +170,8 @@ function afterReports(action, data = products) {
 }
 
 test("product IDs must identify exactly one eligible own record of the chosen kind", async () => {
-  const develop = target => call("develop", { target, note });
-  const reprice = target => call("reprice", { target, amount: 1900, note });
+  const develop = target => call("develop", { target, ...minutes });
+  const reprice = target => call("reprice", { target, amount: 1900, ...minutes });
   for (const action of [develop, reprice]) {
     for (const id of [0, -1, 13, 14, 99, 11.5, "11", null]) await assert.rejects(afterReports(action(id)), /target/);
   }
@@ -165,17 +182,17 @@ test("product IDs must identify exactly one eligible own record of the chosen ki
   for (const report of ["inspect_portfolio", "research_markets"]) {
     await assert.rejects(decide(products, actor, async () => reply(call(report, { actorId: 9 }))), /arguments/);
   }
-  await assert.rejects(afterReports(call("develop", { target: 12, amount: 0, note })), /arguments/);
-  await assert.rejects(afterReports(call("reprice", { target: 11, note })), /arguments/);
+  await assert.rejects(afterReports(call("develop", { target: 12, amount: 0, ...minutes })), /arguments/);
+  await assert.rejects(afterReports(call("reprice", { target: 11, ...minutes })), /arguments/);
 });
 
 test("reprice preserves integer cents and enforces the selected release's range and a price change", async () => {
-  const set = amount => afterReports(call("reprice", { target: release.id, amount, note }));
+  const set = amount => afterReports(call("reprice", { target: release.id, amount, ...minutes }));
   for (const amount of [release.minimum, 1901, release.maximum]) {
-    assert.deepEqual(await set(amount), { kind: "reprice", target: release.id, amount, note });
+    assert.deepEqual(await set(amount), { kind: "reprice", target: release.id, amount, ...minutes });
   }
   const decimal = { ...products, releases: [{ ...release, price: 19.991 }] };
-  const changed = await afterReports(call("reprice", { target: release.id, amount: 1999, note }), decimal);
+  const changed = await afterReports(call("reprice", { target: release.id, amount: 1999, ...minutes }), decimal);
   assert.equal(changed.amount, 1999);
   for (const amount of [1599, 2399, 1999, 19.99, 1900.1, "1900", null, NaN, Infinity]) {
     await assert.rejects(set(amount), /amount/);
@@ -190,7 +207,7 @@ test("read-only portfolios and markets without opportunities don't unlock a riva
   const result = await decide(data, actor, async ({ messages, tools }) => {
     assert.ok(!tools.some(tool => ["develop", "reprice"].includes(tool.name)));
     if (messages.length === 1) return reply(call("inspect_portfolio"), call("research_markets"));
-    return reply(call("hold", { note }));
+    return reply(call("hold", minutes));
   });
   assert.equal(result.kind, "hold");
 });
@@ -209,7 +226,7 @@ const operations = {
   candidates: [{ actorId: 8, id: 28 }, { actorId: 9, id: 90 }],
 };
 const offers = { release: [21, 23], delay: [22, 23], promote: [24, 25], research: [27], appoint: [28] };
-const order = (kind, target, amount) => call(kind, amount === undefined ? { target, note } : { target, amount, note });
+const order = (kind, target, amount) => call(kind, amount === undefined ? { target, ...minutes } : { target, amount, ...minutes });
 
 function afterOperations(data, ...blocks) {
   const turns = [reply(call("inspect_operations")), reply(...blocks)];
@@ -230,7 +247,7 @@ test("one parallel report turn unlocks only offered operating targets and preser
     if (turns === 2) return reply(call("inspect_stores"));
     return reply(order("release", 23));
   });
-  assert.deepEqual(result, { kind: "release", target: 23, amount: 0, note });
+  assert.deepEqual(result, { kind: "release", target: 23, amount: 0, ...minutes });
   assert.equal(turns, 3);
 });
 
@@ -242,7 +259,7 @@ test("no operations tool for rival-only rows and no actions for read-only operat
   const result = await decide(data, actor, async ({ messages, tools }) => {
     assert.ok(!tools.some(tool => Object.hasOwn(offers, tool.name)));
     if (messages.length === 1) return reply(call("inspect_operations"));
-    return reply(call("hold", { note }));
+    return reply(call("hold", minutes));
   });
   assert.equal(result.kind, "hold");
 });
@@ -253,7 +270,7 @@ test("every operating action requires its report and a unique actor-, kind- and 
     ["research", "research", 27, 28], ["appoint", "candidates", 28, 27],
   ]) {
     const action = order(kind, target, amount);
-    assert.deepEqual(await afterOperations(operations, action), { kind, target, amount: amount ?? 0, note });
+    assert.deepEqual(await afterOperations(operations, action), { kind, target, amount: amount ?? 0, ...minutes });
     await assert.rejects(afterReports(action, operations), /Unavailable/);
     for (const id of [0, -1, 90, wrong, opportunity.id, target + 0.1, String(target), null]) {
       await assert.rejects(afterOperations(operations, order(kind, id, amount)), /target/);
@@ -291,30 +308,38 @@ test("malformed operating calls, mixed batches and unexpected arguments fail clo
   for (const blocks of [
     [act, order("release", 21)], [call("inspect_stores"), act], [{ ...act, argumentsError: "truncated" }],
     [{ ...act, id: "inspect_operations" }], [order("appoint", 28, 0)], [order("research", 27, 0)], [order("release", 21, 0)],
-    [call("delay", { target: 22, amount: 1, note, actorId: 9 })], [call("promote", { target: 24, amount: 20 })],
+    [call("delay", { target: 22, amount: 1, ...minutes, actorId: 9 })], [call("promote", { target: 24, amount: 20 })],
   ]) await assert.rejects(afterOperations(operations, ...blocks), /alone|arguments|call id/);
 });
 
-test("minutes must be trimmed, nonempty, single-line and fit 140 UTF-16 code units", async () => {
-  const minute = "🎲".repeat(70);
-  assert.equal((await once(call("hold", { note: minute }))).note, minute);
-  for (const note of ["", " ", " x", "x ", "a\nb", "a\rb", "a\u2028b", "a\u2029b", "\ud800", minute + "!", null, 2]) {
-    await assert.rejects(once(call("hold", { note })), /minute/);
+test("all four saved fields require trimmed single lines within their UTF-16 limits", async () => {
+  for (const [key, limit] of Object.entries({ note: 140, strategy: 360, checkpoint: 180, lessons: 240 })) {
+    const full = "🎲".repeat(limit / 2);
+    const set = value => once(call("hold", { ...minutes, [key]: value }));
+    assert.equal((await set(full))[key], full);
+    const error = key === "note" ? /minute/ : new RegExp(key);
+    if (key !== "lessons") await assert.rejects(set(""), error);
+    for (const value of [" ", "\u200b", " x", "x ", "a\nb", "a\rb", "a\tb", "a\u0085b", "a\u2028b", "a\u2029b", "\ud800", full + "!", null, 2]) {
+      await assert.rejects(set(value), error);
+    }
+    const missing = { ...minutes };
+    delete missing[key];
+    await assert.rejects(once(call("hold", missing)), /arguments/);
   }
 });
 
 test("rejects malformed, inherited, extra and missing arguments, including Pi's failed JSON sentinel", async () => {
   for (const block of [
-    call("hold", null), call("hold", [note]), call("hold", Object.create({ note })), call("hold", { note, amount: 0 }),
-    call("hold", { get note() { return note; } }), call("hold", { memo: note }), call("cut", { note }),
-    call("buy", { amount: 1, note }), call("inspect_stores", { buyer: 9 }),
+    call("hold", null), call("hold", [minutes]), call("hold", Object.create(minutes)), call("hold", { ...minutes, amount: 0 }),
+    call("hold", { ...minutes, get note() { return minutes.note; } }), call("hold", { memo: minutes.note }), call("cut", minutes),
+    call("buy", { amount: 1, ...minutes }), call("inspect_stores", { buyer: 9 }),
     { ...call("list_investments"), argumentsError: "malformed JSON" },
   ]) await assert.rejects(once(block), /arguments/);
 });
 
 test("no decisions inferred from prose, unsupported tools or ambiguous batches", async () => {
-  const hold = call("hold", { note });
-  const cut = call("cut", { amount: 1400, note });
+  const hold = call("hold", minutes);
+  const cut = call("cut", { amount: 1400, ...minutes });
   for (const blocks of [
     [], [{ type: "text", text: JSON.stringify(hold) }], [call("transfer")], [hold, cut], [cut, { ...cut, id: "2" }],
     [call("inspect_stores"), hold], [hold, call("list_investments")], [call("inspect_stores", {}, "x"), call("list_investments", {}, "x")],
@@ -322,7 +347,7 @@ test("no decisions inferred from prose, unsupported tools or ambiguous batches",
 });
 
 test("provider errors, incomplete replies and cancellation never become decisions", async () => {
-  const answer = reply(call("hold", { note }));
+  const answer = reply(call("hold", minutes));
   for (const stopReason of ["error", "aborted", "length", "pending", "deferred"]) {
     await assert.rejects(decide(snapshot, actor, async () => ({ ...answer, stopReason })), /Invalid executive response/);
   }

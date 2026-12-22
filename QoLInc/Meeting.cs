@@ -23,7 +23,7 @@ namespace QoLInc
     internal class Decision
     {
         public Executive Actor;
-        public string Kind, Note;
+        public string Kind, Note, Strategy, Checkpoint, Lessons;
         public uint Amount;
         public ShareQuote Quote;
         public ExecutiveOrder Instruction;
@@ -38,6 +38,7 @@ namespace QoLInc
         public readonly string Id = Guid.NewGuid().ToString("N");
         public readonly string Request;
         private readonly Dictionary<uint, Executive> actors = new Dictionary<uint, Executive>();
+        private readonly HashSet<uint> planned = new HashSet<uint>();
         private readonly ProductDesk desk;
         private readonly List<ShareQuote> quotes = new List<ShareQuote>();
 
@@ -46,9 +47,19 @@ namespace QoLInc
             return Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? ""));
         }
 
+        private static readonly UTF8Encoding StrictText = new UTF8Encoding(false, true);
+
         private static string Decode(string value)
         {
-            return Encoding.UTF8.GetString(Convert.FromBase64String(value));
+            // Workshop wraps each method separately. Reject bad input here,
+            // before the injected handler can turn it into a ModException.
+            try
+            {
+                byte[] bytes = Convert.FromBase64String(value);
+                return Convert.ToBase64String(bytes) == value ? StrictText.GetString(bytes) : null;
+            }
+            catch (FormatException) { return null; }
+            catch (DecoderFallbackException) { return null; }
         }
 
         public static void Row(StringBuilder output, params object[] fields)
@@ -75,18 +86,27 @@ namespace QoLInc
             {
                 SimulatedCompany buyer = actor.Company;
                 actors.Add(buyer.ID, actor);
+                BoardRecord record = council.RecordFor(actor);
+                if (record.Strategy != "" && record.Checkpoint != "") planned.Add(buyer.ID);
                 Row(output, "actor", buyer.ID, Encode(buyer.Name), Encode(actor.Lead.FullName),
                     Encode(String.Join("\n", actor.Lead.PersonalityTraits ?? new string[0])), actor.Lead.Creativity,
                     buyer.BusinessSavy, actor.Cash, buyer.Fans, actor.Store == null ? -1 : actor.Cut,
-                    Encode(council.Memory(actor)));
-                int months;
-                double delta = council.CashChange(actor, Month, out months);
-                Row(output, "financial", buyer.ID, delta, months);
+                    Encode(record.Minute));
+                record.Brief(output, actor, Month);
                 desk.Report(output, game, buyer, now);
-                if (!council.Tradable(game, buyer, Month)) continue;
+                bool trading = council.Tradable(game, buyer, Month);
                 foreach (SimulatedCompany issuer in game.simulation.Companies.Values)
                 {
-                    if (buyer == issuer || !council.Tradable(game, issuer, Month)) continue;
+                    if (issuer == null || buyer == issuer || issuer == game.MyCompany || issuer.Player) continue;
+                    // A cooldown removes quotes, not knowledge of a position we own.
+                    double stake = issuer.GetCompanyShares(buyer);
+                    if (stake > 0 && stake <= 1 && issuer.Shares > 0)
+                    {
+                        double price = issuer.GetShareWorth(true);
+                        if (!Double.IsNaN(price) && !Double.IsInfinity(price))
+                            Row(output, "holding", buyer.ID, Encode(issuer.Name), stake, price, price * stake * issuer.Shares);
+                    }
+                    if (!trading || !council.Tradable(game, issuer, Month)) continue;
                     foreach (NewStock block in issuer.NewStock)
                     {
                         SimulatedCompany holder = block.Buyer as SimulatedCompany;
@@ -96,7 +116,7 @@ namespace QoLInc
                         quotes.Add(quote);
                         Row(output, "quote", quotes.Count, buyer.ID, Encode(issuer.Name), Encode(holder.Name),
                             quote.Price.ToString("R", CultureInfo.InvariantCulture), quote.MaxShares, issuer.Shares,
-                            issuer.Fans, issuer.GetCompanyShares(buyer));
+                            issuer.Fans, stake);
                     }
                 }
             }
@@ -106,48 +126,55 @@ namespace QoLInc
         // Validate the entire batch before performing the first native call.
         public List<Decision> Parse(string payload)
         {
-            if (payload.Length > 16384) return null;
+            // Six orders with up to 920 UTF-16 units each, base64 twice.
+            if (payload.Length > 32768) return null;
             List<Decision> orders = new List<Decision>();
             HashSet<uint> seen = new HashSet<uint>();
-            try
+            string decoded = Decode(payload);
+            if (decoded == null) return null;
+            foreach (string row in decoded.Split('\n'))
             {
-                foreach (string row in Decode(payload).Split('\n'))
+                string[] f = row.Split('\t');
+                Decision order = new Decision();
+                uint id, target;
+                if (f.Length != 8 || !UInt32.TryParse(f[0], out id) || !actors.TryGetValue(id, out order.Actor) ||
+                    !seen.Add(id) || !UInt32.TryParse(f[2], out target) || !UInt32.TryParse(f[3], out order.Amount))
+                    return null;
+                order.Kind = f[1];
+                order.Note = Decode(f[4]);
+                order.Strategy = Decode(f[5]);
+                order.Checkpoint = Decode(f[6]);
+                order.Lessons = Decode(f[7]);
+                if (order.Note == "" || !BoardRecord.ValidLine(order.Note, 140) ||
+                    !BoardRecord.ValidPlan(order.Strategy, order.Checkpoint, order.Lessons)) return null;
+                if (order.Kind == "error")
                 {
-                    string[] f = row.Split('\t');
-                    Decision order = new Decision();
-                    uint id, target;
-                    if (f.Length != 5 || !UInt32.TryParse(f[0], out id) || !actors.TryGetValue(id, out order.Actor) ||
-                        !seen.Add(id) || !UInt32.TryParse(f[2], out target) || !UInt32.TryParse(f[3], out order.Amount))
-                        return null;
-                    order.Kind = f[1];
-                    order.Note = Decode(f[4]).Trim();
-                    if (order.Note.Length == 0 || order.Note.Length > 140) return null;
-                    foreach (char c in order.Note) if (Char.IsControl(c)) return null;
-                    switch (order.Kind)
-                    {
-                        case "buy":
-                            if (target == 0 || target > quotes.Count) return null;
-                            order.Quote = quotes[(int)target - 1];
-                            if (order.Quote.Buyer != order.Actor.Company || order.Amount == 0 ||
-                                order.Amount > order.Quote.MaxShares) return null;
-                            break;
-                        case "cut":
-                            if (target != 0 || order.Actor.Store == null || order.Amount < 500 || order.Amount > 3000 ||
-                                Math.Abs((int)order.Amount - order.Actor.Cut) > 200) return null;
-                            break;
-                        case "hold":
-                        case "error":
-                            if (target != 0 || order.Amount != 0) return null;
-                            break;
-                        default:
-                            order.Instruction = desk.Resolve(order, target);
-                            if (order.Instruction == null) return null;
-                            break;
-                    }
-                    orders.Add(order);
+                    if (order.Strategy != "" || order.Checkpoint != "" || order.Lessons != "") return null;
                 }
+                else if (!planned.Contains(id) && (order.Strategy == "" || order.Checkpoint == "")) return null;
+                switch (order.Kind)
+                {
+                    case "buy":
+                        if (target == 0 || target > quotes.Count) return null;
+                        order.Quote = quotes[(int)target - 1];
+                        if (order.Quote.Buyer != order.Actor.Company || order.Amount == 0 ||
+                            order.Amount > order.Quote.MaxShares) return null;
+                        break;
+                    case "cut":
+                        if (target != 0 || order.Actor.Store == null || order.Amount < 500 || order.Amount > 3000 ||
+                            Math.Abs((int)order.Amount - order.Actor.Cut) > 200) return null;
+                        break;
+                    case "hold":
+                    case "error":
+                        if (target != 0 || order.Amount != 0) return null;
+                        break;
+                    default:
+                        order.Instruction = desk.Resolve(order, target);
+                        if (order.Instruction == null) return null;
+                        break;
+                }
+                orders.Add(order);
             }
-            catch (FormatException) { return null; }
             return orders.Count == actors.Count ? orders : null;
         }
     }
