@@ -24,6 +24,32 @@ struct SDateTime
     public static SDateTime FromInt(int time) { return new SDateTime { minutes = time }; }
 }
 
+class Company
+{
+    public string Name;
+    public HashSet<WorkItem> WorkItems = new HashSet<WorkItem>();
+    public void AddWorkItem(WorkItem item) { WorkItems.Add(item); }
+}
+
+class SoftwareCategory
+{
+    public string Name;
+    public string GetPrettyName() { return Name; }
+}
+
+class SoftwareProduct
+{
+    public Company DevCompany;
+    public uint ID;
+    public string Name;
+    public SoftwareCategory Category;
+    public bool Archived, PlayerArchived, IsMock, InHouse;
+    public int FixableBugs, Userbase;
+    public List<int> Digital = new List<int>();
+    public List<int> Physical = new List<int>();
+    public List<int> GetUnitSales(bool online) { return online ? Digital : Physical; }
+}
+
 class HRManagement { }
 class Team
 {

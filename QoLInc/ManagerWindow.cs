@@ -1,0 +1,194 @@
+using System;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace QoLInc
+{
+    internal class ManagerWindow
+    {
+        private const float Side = 254;
+        private readonly AutoPatches mod;
+        private readonly PatchQueue patches;
+        private readonly Portfolio book = new Portfolio();
+        private GUIWindow window;
+        private RectTransform panel;
+        private PortfolioTable table;
+        private Button expand;
+        private Button rivals;
+        private Text count;
+        private Text empty;
+        private Text details;
+        private Text heading;
+        private ReleaseActions actions;
+        private Vector2 lastSize;
+        private float refreshAt;
+        private bool edit;
+
+        public ManagerWindow(AutoPatches mod, PatchQueue patches)
+        {
+            this.mod = mod;
+            this.patches = patches;
+        }
+
+        public bool Visible()
+        {
+            return window != null && window.Shown;
+        }
+
+        public void Close()
+        {
+            if (window != null)
+                window.Close();
+            window = null;
+        }
+
+        public void Open()
+        {
+            window = WindowManager.SpawnWindow();
+            window.StartHidden = false;
+            window.OnlyHide = false;
+            window.ShowCentered = true;
+            window.SavePosition = false;
+            window.NonLocTitle = "Product Manager";
+            window.MinSize = new Vector2(840, 480);
+            Vector2 space = WindowManager.Instance.Canvas.GetComponent<RectTransform>().rect.size;
+            window.GetComponent<RectTransform>().sizeDelta = new Vector2(
+                Mathf.Clamp(space.x - 64, window.MinSize.x, 1450),
+                Mathf.Clamp(space.y - 100, window.MinSize.y, 800));
+            window.gameObject.SetActive(true);
+            panel = window.MainPanel.GetComponent<RectTransform>();
+            GameObject parent = panel.gameObject;
+            count = ManagerUI.Label(parent, 16, TextAnchor.MiddleLeft);
+            ManagerUI.Place(count, 12, 9, 146, 28);
+            expand = ManagerUI.Button(parent, "", ToggleAll);
+            ManagerUI.Place(expand, 162, 9, 106, 28);
+            rivals = ManagerUI.Button(parent, "", ToggleRivals);
+            ManagerUI.Place(rivals, 274, 9, 130, 28);
+            Button columns = ManagerUI.Button(parent, "Columns", delegate { edit = !edit; Layout(); });
+            ManagerUI.Place(columns, 410, 9, 94, 28);
+            Text find = ManagerUI.Label(parent, 14, TextAnchor.MiddleRight);
+            ManagerUI.Place(find, 510, 9, 94, 28);
+            find.text = "Find product";
+            InputField search = WindowManager.SpawnInputbox();
+            search.transform.SetParent(panel, false);
+            search.contentType = InputField.ContentType.Standard;
+            search.text = "";
+            ManagerUI.Place(search, 612, 9, 184, 28);
+            search.onValueChanged.AddListener(Search);
+            table = new PortfolioTable(parent, mod, book, patches, Layout);
+            empty = ManagerUI.Label(parent, 16, TextAnchor.MiddleCenter);
+            heading = ManagerUI.Label(parent, 17, TextAnchor.MiddleLeft);
+            heading.fontStyle = FontStyle.Bold;
+            details = ManagerUI.Label(parent, 14, TextAnchor.UpperLeft);
+            actions = new ReleaseActions(parent, book);
+            Refresh();
+        }
+
+        public void Update()
+        {
+            if (window.IsCollapsed)
+                return;
+            if (Time.unscaledTime >= refreshAt)
+                Refresh();
+            else if (panel.rect.size != lastSize)
+                Layout();
+            else
+                table.Scroll();
+        }
+
+        private void Refresh()
+        {
+            refreshAt = Time.unscaledTime + 2f;
+            GameSettings game = GameSettings.Instance;
+            patches.Refresh(game.MyCompany);
+            book.Refresh(game.simulation.GetAllProducts(false), game.MyCompany);
+            Layout();
+        }
+
+        private void Search(string query)
+        {
+            book.Query = query.Trim();
+            book.Rebuild();
+            table.Top();
+            Layout();
+        }
+
+        private void ToggleRivals()
+        {
+            book.AllRivals = !book.AllRivals;
+            book.Rebuild();
+            table.Top();
+            Layout();
+        }
+
+        private void ToggleAll()
+        {
+            book.ToggleAll();
+            table.Top();
+            Layout();
+        }
+
+        private void Layout()
+        {
+            lastSize = panel.rect.size;
+            if (lastSize.x < 400 || lastSize.y < 240)
+                return;
+            float top = edit ? 76 : 45;
+            float width = lastSize.x - 20;
+            float height = lastSize.y - top - 12;
+            bool wide = width >= 1080;
+            float listWidth = wide ? width - Side - 14 : width;
+            float listHeight = wide ? height : height - 122;
+            count.text = "My releases (" + book.Count + ")";
+            expand.GetComponentInChildren<Text>().text = book.AllExpanded() ? "Collapse all" : "Expand all";
+            expand.interactable = book.Count > 0;
+            rivals.GetComponentInChildren<Text>(true).text = book.AllRivals ? "Show top 3" : "Show all rivals";
+            rivals.interactable = book.Query.Length == 0;
+            table.Layout(listWidth, listHeight, top, edit, width);
+            empty.text = book.Count == 0 ? (book.Query.Length == 0 ? "No active releases" : "No matching products") : "";
+            ManagerUI.Place(empty, 10, top + 36, listWidth, 42);
+
+            float x = wide ? lastSize.x - Side - 10 : 10;
+            float y = wide ? top : top + listHeight + 6;
+            float infoWidth = wide ? Side : width;
+            ManagerUI.Place(heading, x, y, infoWidth, 27);
+            ManagerUI.Place(details, x, y + 30, infoWidth, wide ? height - 104 : 48);
+            ReleaseRow row = book.Selected;
+            actions.Bind(row, x, wide ? top + height - 64 : y + 82, infoWidth, wide);
+            heading.text = row == null ? "" : row.Rival ? row.Product.Name + " vs " + row.Owner.Name :
+                row.Product.Name + "   v" + row.Product.Version;
+            details.text = row == null ? "" : Summary(row, wide);
+        }
+
+        private string Summary(ReleaseRow row, bool wide)
+        {
+            SoftwareProduct p = row.Product;
+            string gap = wide ? "\n" : "     ";
+            if (row.Rival)
+            {
+                SoftwareProduct own = row.Owner;
+                string review = PortfolioTable.Reviewed(p) && PortfolioTable.Reviewed(own) ?
+                    ((p.ReviewScore - own.ReviewScore) * 100).ToString("+0.0;-0.0;0") + " pts review" : "No review comparison";
+                return p.DevCompany.Name + "\n" + (wide ? "\n" : "") +
+                    (p.Userbase - (long)own.Userbase).ToString("+#,0;-#,0;0") + " users" + gap + review + gap +
+                    (p.Price == own.Price ? "Same price" : Math.Abs(p.Price - own.Price).Currency() +
+                    (p.Price > own.Price ? " more" : " less"));
+            }
+            SoftwareUpdate patch = PatchQueue.FindUpdate(GameSettings.Instance.MyCompany, p);
+            SupportWork support = patches.SupportFor(p);
+            string status = support == null ? "No independent support" :
+                support.Paused ? "Support paused" : support.DevTeams.Count == 0 ? "Support unassigned" :
+                "Support: " + string.Join(", ", new System.Collections.Generic.List<string>(support.DevTeams).ToArray());
+            if (patch != null)
+                status += gap + (patch.Paused ? "Update paused" : "Update in progress") +
+                    (patch.FixBugs ? ": " + (int)patch.FixedBugs + " fixed" : "");
+            string sales = "Profit  " + (p.Sum - p.Loss).Currency() + gap + "Units sold  " + p.UnitSum.ToString("N0") +
+                gap + "Refunds  " + p.RefundSum.ToString("N0");
+            if (!wide)
+                return sales + "\n" + status;
+            return p.Category.GetPrettyName() + "\nReleased  " + p.Release + "\n\n" + sales +
+                "\nIn stock  " + p.PhysicalCopies.ToString("N0") + "\nMarketing  " +
+                SoftwareType.GetAwarenessLabel(p.GetAwareness()) + "\n\n" + status;
+        }
+    }
+}

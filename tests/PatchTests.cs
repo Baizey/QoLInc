@@ -2,12 +2,6 @@ using System;
 using System.Collections.Generic;
 using QoLInc;
 
-class Company
-{
-    public HashSet<WorkItem> WorkItems = new HashSet<WorkItem>();
-    public void AddWorkItem(WorkItem item) { WorkItems.Add(item); }
-}
-
 class WorkItem
 {
     private static uint nextId;
@@ -16,13 +10,6 @@ class WorkItem
     public bool Enabled = true;
     public object contract, NetworkDeal, ActiveDeal, CompanyWorker;
     public HashSet<string> DevTeams = new HashSet<string>();
-}
-
-class SoftwareProduct
-{
-    public Company DevCompany;
-    public bool Archived, PlayerArchived, IsMock;
-    public int FixableBugs;
 }
 
 class SupportWork : WorkItem { public SoftwareProduct TargetProduct; }

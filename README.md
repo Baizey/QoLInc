@@ -1,6 +1,6 @@
-# QoLInc — shifts, staff coverage and bug fixes for Software Inc.
+# QoLInc — product management, shifts and staffing for Software Inc.
 
-Experimental single-player code mod. Split a team into three shifts, plan permanent staff coverage by room group or automate bug-fix updates. Each feature is opt-in.
+Experimental single-player code mod. Split a team into three shifts, plan staff coverage by room group, compare releases with competitors or automate bug-fix updates. Each feature is opt-in.
 
 **Status:** source compiles against Steam build 24837201. Queue tests use a simulation, not a running game. The in-game UI, save round trip, Workshop loader and actual employee attendance still need playtesting. Use a copy of a save.
 
@@ -11,6 +11,7 @@ Experimental single-player code mod. Split a team into three shifts, plan perman
 3. In **Manage Teams**, check **Shifts** after **Departure** for any eight-hour team. Hover over the checkbox to see hours and roster counts. No row selection is required. Uncheck it to return to a single schedule.
 4. In **Manage Staff**, click **Coverage** beside **Schedule**. In narrow windows it appears one row lower, opposite **Permanent**. Select anyone you want to protect before opening the planner.
 5. In **Your releases**, start support for a product and check **Auto patch** beside its name. Assign teams that can both handle tickets and program fixes.
+6. Open **Market → Product Manager** or search for **Product Manager** in the game. This is a separate window. My Releases and All Releases can stay open.
 
 For a standard Linux Steam installation, from this checkout:
 
@@ -19,6 +20,14 @@ game="$HOME/.local/share/Steam/steamapps/common/Software Inc"
 mkdir -p "$game/DLLMods/QoLInc"
 cp QoLInc/*.cs "$game/DLLMods/QoLInc/"
 ```
+
+## Product Manager
+
+Click **+** beside a release to compare it with the three largest competitors in the same software category. Expand several products at once, or use **Expand all**. **Show all rivals** removes the limit. Search by product, category or competitor name. Select a rival for the difference in users, review score and price relative to your release.
+
+- **Share** uses active users across the category, including products outside the visible results. **Units / mo** charts the last 12 recorded months of digital and physical sales, oldest first, scaled per row. **Past day** is income after daily losses. **Bugs** counts verified bugs still fixable.
+- Click a sortable heading to change the order within each group. **Columns** shows controls to hide or restore metrics. Column choices are local mod settings, not save data. Resize the window to move the details between the side and bottom.
+- Select your release to open the game's update, port, marketing or price dialog. The game controls eligibility. **Auto patch** shares the setting in My Releases. The manager does not change a native list's selection or filters.
 
 ## Auto patch
 
@@ -53,6 +62,8 @@ The mod adjusts queued trips, not people at work or already on the bus. The game
 ## Validation
 
 Run `bash check.sh` with Bash and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the Workshop source in C# 3 mode against the installed assemblies and runs the schedulers against test doubles. No game files are distributed or modified.
+
+For Product Manager, keep My Releases and All Releases open with different filters and selections. Expand two markets, compare a rival, sort, search and scroll. Resize the window, hide a column and reopen. Check both Auto patch controls agree. Open and cancel each available native action and confirm the original lists are unchanged. Test closing the manager, changing saves and disabling the mod.
 
 For auto patch, use a duplicate save with two supported products. Enable one, sort the list and switch tabs. Verify that only the checked product gets an update, with the right teams and no tech changes. Save and reload mid-patch. Check that release waits for completed fixes, leaves support running and does not create duplicates. Try opting out during the next update, then load without the mod.
 

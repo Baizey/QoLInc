@@ -52,9 +52,15 @@ namespace QoLInc
             }
         }
 
+        public SupportWork SupportFor(SoftwareProduct product)
+        {
+            SupportWork task;
+            return product != null && support.TryGetValue(product, out task) ? task : null;
+        }
+
         public bool Available(SoftwareProduct product)
         {
-            return product != null && support.ContainsKey(product);
+            return SupportFor(product) != null;
         }
 
         public bool Enabled(SoftwareProduct product)
@@ -109,7 +115,7 @@ namespace QoLInc
             jobs = next;
         }
 
-        private static SoftwareUpdate FindUpdate(Company company, SoftwareProduct product)
+        internal static SoftwareUpdate FindUpdate(Company company, SoftwareProduct product)
         {
             foreach (WorkItem item in company.WorkItems)
             {

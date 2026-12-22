@@ -6,6 +6,7 @@ namespace QoLInc
     {
         private PatchQueue queue = new PatchQueue();
         private PatchColumn column;
+        private ProductManager manager;
 
         public override void OnActivate()
         {
@@ -22,6 +23,9 @@ namespace QoLInc
 
         private void Quit(object sender, EventArgs args)
         {
+            if (manager != null)
+                manager.Detach();
+            manager = null;
             if (column != null)
                 column.Detach();
             column = null;
@@ -50,6 +54,9 @@ namespace QoLInc
         {
             if (!QoLMeta.Playing() || HUD.Instance == null)
                 return;
+            if (manager == null)
+                manager = new ProductManager(this, queue);
+            manager.Update(HUD.Instance);
             ProductWindow window = HUD.Instance.PlayerProductWindow;
             if (window == null || !window.Window.Shown || window.Mode != 0)
                 return;
