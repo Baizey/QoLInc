@@ -2,7 +2,7 @@ using System;
 
 namespace QoLInc
 {
-    internal class ShiftColumn : ToggleColumn<Team>
+    internal class ShiftColumn : ToggleColumn
     {
         private readonly NativeShifts owner;
         private GUIColumn arrival;
@@ -23,7 +23,7 @@ namespace QoLInc
                 originalArrival = arrival.SetVariable;
                 arrival.SetVariable = ChangeArrival;
             }
-            Add("QoLIncShifts", "Shifts", 66f, departure, owner.IsSplit, owner.SetSplit,
+            Add<Team>("QoLIncShifts", "Shifts", 66f, departure, owner.IsSplit, owner.SetSplit,
                 "Three shifts", "Arrival sets the first of three 8-hour shifts.");
         }
 
@@ -67,8 +67,11 @@ namespace QoLInc
                 this.owner = owner;
             }
 
-            public override void Bind(Team team)
+            public override void Bind(object row)
             {
+                Team team = row as Team;
+                if (team == null)
+                    return;
                 bool enabled = owner.IsSplit(team);
                 bool allowed = enabled || team.WorkHours == ShiftClock.Hours;
                 if (start == team.WorkStart && count == team.Count && split == enabled && available == allowed)
