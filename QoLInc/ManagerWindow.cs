@@ -15,6 +15,7 @@ namespace QoLInc
         private PortfolioTable table;
         private Button expand;
         private Button rivals;
+        private InputField search;
         private Text count;
         private Text empty;
         private Text details;
@@ -67,13 +68,12 @@ namespace QoLInc
             Button columns = ManagerUI.Button(parent, "Columns", delegate { edit = !edit; Layout(); });
             ManagerUI.Place(columns, 410, 9, 94, 28);
             Text find = ManagerUI.Label(parent, 14, TextAnchor.MiddleRight);
-            ManagerUI.Place(find, 510, 9, 94, 28);
-            find.text = "Find product";
-            InputField search = WindowManager.SpawnInputbox();
+            ManagerUI.Place(find, 661, 9, 34, 28);
+            find.text = "Find";
+            search = WindowManager.SpawnInputbox();
             search.transform.SetParent(panel, false);
             search.contentType = InputField.ContentType.Standard;
             search.text = "";
-            ManagerUI.Place(search, 612, 9, 184, 28);
             search.onValueChanged.AddListener(Search);
             table = new PortfolioTable(parent, mod, book, patches, Layout);
             empty = ManagerUI.Label(parent, 16, TextAnchor.MiddleCenter);
@@ -81,6 +81,7 @@ namespace QoLInc
             heading.fontStyle = FontStyle.Bold;
             details = ManagerUI.Label(parent, 14, TextAnchor.UpperLeft);
             actions = new ReleaseActions(parent, book);
+            ManagerUI.Place(actions.Distribution, 510, 9, 148, 28);
             Refresh();
         }
 
@@ -101,7 +102,7 @@ namespace QoLInc
             refreshAt = Time.unscaledTime + 2f;
             GameSettings game = GameSettings.Instance;
             patches.Refresh(game.MyCompany);
-            book.Refresh(game.simulation.GetAllProducts(false), game.MyCompany);
+            book.Refresh(game.simulation.GetAllProducts(false), game.MyCompany, game.simulation.DistributionPlatforms);
             Layout();
         }
 
@@ -133,6 +134,7 @@ namespace QoLInc
             lastSize = panel.rect.size;
             if (lastSize.x < 400 || lastSize.y < 240)
                 return;
+            ManagerUI.Place(search, 702, 9, Mathf.Clamp(lastSize.x - 714, 84, 220), 28);
             float top = edit ? 76 : 45;
             float width = lastSize.x - 20;
             float height = lastSize.y - top - 12;
@@ -151,19 +153,32 @@ namespace QoLInc
             float x = wide ? lastSize.x - Side - 10 : 10;
             float y = wide ? top : top + listHeight + 6;
             float infoWidth = wide ? Side : width;
-            ManagerUI.Place(heading, x, y, infoWidth, 27);
-            ManagerUI.Place(details, x, y + 30, infoWidth, wide ? height - 104 : 48);
+            ManagerUI.Place(heading, x, y, infoWidth - 78, 27);
+            ManagerUI.Place(details, x, y + 30, infoWidth, wide ? height - 130 : 48);
             ReleaseRow row = book.Selected;
-            actions.Bind(row, x, wide ? top + height - 64 : y + 82, infoWidth, wide);
+            actions.Bind(row, x, y, top + height, infoWidth, wide);
             heading.text = row == null ? "" : row.Rival ? row.Product.Name + " vs " + row.Owner.Name :
                 row.Product.Name + "   v" + row.Product.Version;
             details.text = row == null ? "" : Summary(row, wide);
+        }
+
+        private static string StoreSummary(DistributionPlatform platform, string gap)
+        {
+            return (platform.Open ? "Open" : "Closed") + gap + "Cut  " + platform.GetCut().ToString("P1") +
+                gap + "Founded  " + platform.Founded;
         }
 
         private string Summary(ReleaseRow row, bool wide)
         {
             SoftwareProduct p = row.Product;
             string gap = wide ? "\n" : "     ";
+            if (row.Platform != null && row.Rival)
+            {
+                DistributionPlatform ownStore = GameSettings.Instance.MyCompany.Distribution;
+                string delta = ownStore == null ? "" : gap + ((row.Share - ownStore.MarketShare) * 100).ToString("+0.0;-0.0;0") + " pts share";
+                return row.Platform.Owner.Name + gap + StoreSummary(row.Platform, gap) + "\n" +
+                    (p.Userbase - (long)row.Owner.Userbase).ToString("+#,0;-#,0;0") + " users" + delta;
+            }
             if (row.Rival)
             {
                 SoftwareProduct own = row.Owner;
@@ -182,8 +197,10 @@ namespace QoLInc
             if (patch != null)
                 status += gap + (patch.Paused ? "Update paused" : "Update in progress") +
                     (patch.FixBugs ? ": " + (int)patch.FixedBugs + " fixed" : "");
-            string sales = "Profit  " + (p.Sum - p.Loss).Currency() + gap + "Units sold  " + p.UnitSum.ToString("N0") +
-                gap + "Refunds  " + p.RefundSum.ToString("N0");
+            if (row.Platform != null)
+                return StoreSummary(row.Platform, gap) + "\n" + status;
+            string sales = "Profit  " + (p.Sum - p.Loss).Currency() + gap + "Units sold  " + Portfolio.Units(p).ToString("N0") +
+                gap + "Digital units  " + Portfolio.DigitalUnits(p).ToString("N0") + gap + "Refunds  " + p.RefundSum.ToString("N0");
             if (!wide)
                 return sales + "\n" + status;
             return p.Category.GetPrettyName() + "\nReleased  " + p.Release + "\n\n" + sales +

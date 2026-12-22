@@ -27,7 +27,9 @@ Click **+** beside a release to compare it with the three largest competitors in
 
 - **Share** uses active users across the category, including products outside the visible results. **Units / mo** charts the last 12 recorded months of digital and physical sales, oldest first, scaled per row. **Past day** is income after daily losses. **Bugs** counts verified bugs still fixable.
 - Click a sortable heading to change the order within each group. **Columns** shows controls to hide or restore metrics. Column choices are local mod settings, not save data. Resize the window to move the details between the side and bottom.
-- Select your release to open the game's update, port, marketing or price dialog. The game controls eligibility. **Auto patch** shares the setting in My Releases. The manager does not change a native list's selection or filters.
+- Select your product or a rival and click **Details** to open or focus its native detail window. Your release lists keep their selections and filters.
+- Your releases have **Update**, **Port**, **Marketing**, **Price**, **Make sequel** and **Develop add-on**. As in the game’s release list, **Make sequel** continues from the latest entry in the series. The game opens the add-on designer directly for one eligible type or lets you choose among several. **Auto patch** shares the setting in My Releases.
+- **Digital distribution** opens the game's platform and deal controls, even before you have a store. Your store appears as a separate row. Expand it to compare cuts, users and the game's digital sales share. **Details** selects the store in Digital distribution. **Update platform** opens its normal update dialog. Ordinary releases show digital units within total sales.
 
 ## Auto patch
 
@@ -63,7 +65,7 @@ The mod adjusts queued trips, not people at work or already on the bus. The game
 
 Run `bash check.sh` with Bash and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the Workshop source in C# 3 mode against the installed assemblies and runs the schedulers against test doubles. No game files are distributed or modified.
 
-For Product Manager, keep My Releases and All Releases open with different filters and selections. Expand two markets, compare a rival, sort, search and scroll. Resize the window, hide a column and reopen. Check both Auto patch controls agree. Open and cancel each available native action and confirm the original lists are unchanged. Test closing the manager, changing saves and disabling the mod.
+For Product Manager, keep My Releases and All Releases open with different filters and selections. Expand two markets, compare a rival, sort, search and scroll. Resize the window, hide a column and reopen. Check both Auto patch controls agree. Open **Details** on your own product and a rival, then reopen one to check focus. Cancel a sequel and try products with zero, one and several add-on types. Confirm the original lists are unchanged. Check **Digital distribution** with and without your own store, compare a rival platform and cancel a platform update. Test closing the manager, changing saves and disabling the mod.
 
 For auto patch, use a duplicate save with two supported products. Enable one, sort the list and switch tabs. Verify that only the checked product gets an update, with the right teams and no tech changes. Save and reload mid-patch. Check that release waits for completed fixes, leaves support running and does not create duplicates. Try opting out during the next update, then load without the mod.
 

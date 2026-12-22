@@ -8,6 +8,9 @@ class PortfolioTests
     readonly Company other = new Company { Name = "Studio" };
     readonly Portfolio book = new Portfolio();
     readonly List<SoftwareProduct> market = new List<SoftwareProduct>();
+    readonly List<DistributionPlatform> stores = new List<DistributionPlatform>();
+
+    void Refresh() { book.Refresh(market, me, stores); }
 
     SoftwareProduct Add(string name, SoftwareCategory category, int users, Company company)
     {
@@ -36,7 +39,7 @@ class PortfolioTests
         Add("Internal", editors, 900, me).InHouse = true;
         Add("Gone", editors, 900, other).Archived = true;
         Add("Other category", new SoftwareCategory { Name = editors.Name }, 900, other);
-        book.Refresh(market, me);
+        Refresh();
         Check(book.Count == 3 && book.Rows.Count == 3 && book.Selected.Product == os, "Wrong initial products");
         book.Toggle(current);
         book.Toggle(os);
@@ -64,13 +67,13 @@ class PortfolioTests
         book.Query = "";
         book.Selected = book.Rows[1];
         paint.Archived = true;
-        book.Refresh(market, me);
+        Refresh();
         Check(book.Selected.Product == old && !book.Selected.CanExpand, "Stale rival after archive");
         old.DevCompany = other;
-        book.Refresh(market, me);
+        Refresh();
         Check(book.Selected.Product == current && !Portfolio.Owned(old, me), "Sold product kept its actions");
         market.Clear();
-        book.Refresh(market, me);
+        Refresh();
         Check(book.Selected == null && book.Rows.Count == 0 && !book.AllExpanded(), "Stale empty selection");
     }
 
@@ -82,13 +85,13 @@ class PortfolioTests
         Add("Second", systems, 70, other);
         Add("First", systems, 80, other);
         Add("Third", systems, 40, other);
-        book.Refresh(market, me);
+        Refresh();
         book.Order = (a, b) => a.Userbase.CompareTo(b.Userbase);
         book.Toggle(os);
         Check(book.Rows.Count == 4 && book.Rows[1].Product.Name == "Third" &&
             book.Rows[0].Share == 100.0 / 300, "Top three should be ranked before sorting, without changing share");
         ReleaseRow pressed = book.Rows[1];
-        book.Refresh(market, me);
+        Refresh();
         Check(pressed.SameTarget(book.Rows[1]), "Refresh invalidated the same product");
         book.AllRivals = true;
         book.Rebuild();
@@ -100,10 +103,45 @@ class PortfolioTests
         Check(book.Rows.Count == 2 && book.Rows[1].Product == small, "Search missed a minor rival");
     }
 
+    void Distribution()
+    {
+        SoftwareCategory category = new SoftwareCategory { Name = "Tools" };
+        SoftwareProduct app = Add("Editor", category, 12, me);
+        SoftwareProduct own = new SoftwareProduct { ID = 9, Name = "Mall", Userbase = 20, InHouse = true, DevCompany = me };
+        SoftwareProduct rival = new SoftwareProduct { ID = 10, Name = "Bazaar", Userbase = 60, DevCompany = other };
+        stores.Add(new DistributionPlatform { Owner = other, Software = rival, MarketShare = .5f });
+        Refresh();
+        Check(book.Count == 1 && book.Selected.Product == app && book.Selected.CanManage(me), "No store yet");
+        me.Distribution = new DistributionPlatform { Owner = me, Software = own, MarketShare = .125f };
+        stores.Add(me.Distribution);
+        stores.Add(me.Distribution);
+        Refresh();
+        Check(book.Count == 2 && book.Selected.Product == app && book.Rows[0].Product == own &&
+            book.Rows[0].Share == .125 && book.Share(app) == 1, "Platform and category shares mixed");
+        book.Toggle(own);
+        ReleaseRow store = book.Rows[0];
+        Check(store.CanManage(me) && book.Rows[1].Product == rival && !book.Rows[1].CanManage(me) &&
+            book.Rows[1].Share == .5, "Wrong store ownership, rivals or share");
+        book.Query = "studio";
+        book.Selected = book.Rows[1];
+        Refresh();
+        Check(book.Count == 1 && book.Selected.Product == rival && book.Selected.Platform == stores[0], "Store search lost selection");
+        me.Distribution.Software = new SoftwareProduct { ID = own.ID, Name = "Mall 2", DevCompany = me };
+        Check(!store.CanManage(me), "Old platform software still actionable");
+        book.Query = "distribution";
+        Refresh();
+        Check(book.Count == 1 && book.Selected.CanManage(me) && !store.SameTarget(book.Selected), "Replacement kept old presses");
+        me.Distribution = null;
+        Check(!book.Selected.CanManage(me), "Closed platform still actionable");
+        stores.Clear();
+        Refresh();
+        Check(book.Selected == null, "Retained removed platform");
+    }
+
     void History()
     {
         SoftwareProduct product = Add("New", new SoftwareCategory { Name = "Tools" }, 0, me);
-        book.Refresh(market, me);
+        Refresh();
         Check(book.Selected.Share == 0, "Empty market has no share");
         long[] samples = { 7, 7, 7 };
         Portfolio.Sales(product, samples);
@@ -115,13 +153,23 @@ class PortfolioTests
         product.Physical.Add(int.MaxValue);
         Portfolio.Sales(product, samples);
         Check(samples[2] == (long)int.MaxValue + 4, "Combined sales overflowed");
+        product.UnitSum = 200;
+        product.TotalPhysical = 37;
+        Check(Portfolio.DigitalUnits(product) == 163, "Physical copies counted as digital");
+        product.SubscriptionBased = true;
+        product.SubscriptionSum = 50;
+        Portfolio.Sales(product, samples);
+        Check(samples[2] == 4 && Portfolio.DigitalUnits(product) == 13, "Subscribers counted as new unit sales");
+        product.TotalPhysical = 51;
+        Check(Portfolio.DigitalUnits(product) == 0, "Inconsistent sales underflowed");
     }
 
     public static void Run()
     {
         new PortfolioTests().Markets();
         new PortfolioTests().RivalLimit();
+        new PortfolioTests().Distribution();
         new PortfolioTests().History();
-        Console.WriteLine("Passed: portfolio comparisons, filtering, sorting, market share, selection, transfers and sales history.");
+        Console.WriteLine("Passed: portfolio comparisons, distribution platforms, filtering, sorting, market share, selection, transfers and sales history.");
     }
 }

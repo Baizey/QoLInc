@@ -14,6 +14,7 @@ namespace QoLInc
             public readonly int Weight;
             public readonly Func<ReleaseRow, string> Format;
             public readonly Func<SoftwareProduct, double> Sort;
+            public bool ProductsOnly;
             public Button Header;
             public Button Option;
             public float X;
@@ -65,13 +66,13 @@ namespace QoLInc
             Column users = new Column("Users", 94, r => r.Product.Userbase.ToString("N0"), p => p.Userbase);
             patch = new Column("Auto patch", 80, null, null);
             columns = new Column[] {
-                new Column("Review", 71, r => Score(r.Product), p => Reviewed(p) ? p.ReviewScore : -1),
+                new Column("Review", 71, r => Score(r.Product), p => Reviewed(p) ? p.ReviewScore : -1) { ProductsOnly = true },
                 users,
                 trend,
                 new Column("Share", 68, r => r.Share.ToString("P1"), book.Share),
-                new Column("Price", 75, r => r.Product.Price.Currency(), p => p.Price),
+                new Column("Price", 75, r => r.Product.Price.Currency(), p => p.Price) { ProductsOnly = true },
                 new Column("Past day", 101, r => r.Rival ? "" : r.Product.GetLastDayIncome(false).Currency(),
-                    p => p.GetLastDayIncome(false)),
+                    p => p.GetLastDayIncome(false)) { ProductsOnly = true },
                 new Column("Bugs", 55, r => r.Rival ? "" : r.Product.FixableBugs.ToString(), p => p.FixableBugs),
                 patch
             };
@@ -141,8 +142,10 @@ namespace QoLInc
                 order = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
             else
             {
-                Func<SoftwareProduct, double> key = columns[sortIndex].Sort;
-                order = key(a).CompareTo(key(b));
+                Column col = columns[sortIndex];
+                if (col.ProductsOnly && (book.IsPlatform(a) || book.IsPlatform(b)))
+                    return book.IsPlatform(a).CompareTo(book.IsPlatform(b));
+                order = col.Sort(a).CompareTo(col.Sort(b));
             }
             return descending ? -order : order;
         }
@@ -271,9 +274,10 @@ namespace QoLInc
             {
                 if (!QoLMeta.Playing())
                     return;
-                if (patchPress.Accept(row) && !row.Rival)
+                Company player = GameSettings.Instance.MyCompany;
+                if (patchPress.Accept(row) && row.CanManage(player))
                 {
-                    table.patches.Refresh(GameSettings.Instance.MyCompany);
+                    table.patches.Refresh(player);
                     table.patches.SetEnabled(row.Product, enabled);
                 }
                 table.changed();
@@ -301,20 +305,22 @@ namespace QoLInc
                 ManagerUI.Place(subtitle, indent, 21, table.nameWidth - indent - 4, 17);
                 title.text = product.Name;
                 title.fontStyle = row.Rival ? FontStyle.Normal : FontStyle.Bold;
-                subtitle.text = row.Rival ? product.DevCompany.Name : product.Category.GetPrettyName();
+                subtitle.text = row.Platform == null ? (row.Rival ? product.DevCompany.Name : product.Category.GetPrettyName()) :
+                    (row.Rival ? row.Platform.Owner.Name : "Store") + " · " + row.Platform.GetCut().ToString("P1") + " cut";
                 for (int i = 0; i < values.Length; i++)
                 {
                     Column col = table.columns[i];
                     if (col.Format == null)
                         continue;
-                    values[i].gameObject.SetActive(col.Width > 0);
-                    if (col.Width > 0)
+                    bool visible = col.Width > 0 && (!col.ProductsOnly || row.Platform == null);
+                    values[i].gameObject.SetActive(visible);
+                    if (visible)
                     {
                         ManagerUI.Place(values[i], col.X + 2, 0, col.Width - 4, RowHeight);
                         values[i].text = col.Format(row);
                     }
                 }
-                graph.Bind(product, row.Rival, table.trend.X + 7, 8, table.trend.Width - 14, 25);
+                graph.Bind(product, row.Rival, table.trend.X + 7, 8, row.Platform == null ? table.trend.Width - 14 : 0, 25);
                 bool show = !row.Rival && table.patch.Width > 0;
                 toggle.gameObject.SetActive(show);
                 if (show)
