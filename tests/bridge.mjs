@@ -16,7 +16,7 @@ try {
   assert.equal(request(settings.slice(0, -2), session), null);
   const { id, snapshot } = request(settings, session);
   assert.equal(snapshot.month, "01/1990");
-  assert.equal(snapshot.actors.length, 4);
+  assert.equal(snapshot.actors.length, 6);
   assert(!JSON.stringify(snapshot).includes("private"));
   const result = await convene(snapshot, async ({ messages }) => {
     const { actor } = JSON.parse(messages[0].content);
@@ -28,6 +28,7 @@ try {
     ] });
     if (messages.length === 1) return tool({
       2: "list_investments", 5: "inspect_stores", 6: "research_markets", 7: "inspect_portfolio",
+      8: "inspect_operations", 9: "inspect_operations",
     }[actor.id]);
     const report = JSON.parse(messages.at(-1).content[0].text);
     if (actor.id === 6) {
@@ -41,6 +42,21 @@ try {
       assert.deepEqual(report.releases.map(r => r.name), ["Mix"]);
       return tool("reprice", { target: report.releases[0].id, amount: 8500, note: "Try a lower entry price." });
     }
+    if (actor.id === 8) {
+      assert.equal(report.ledger[0].latest, -91000);
+      assert.equal(report.candidates[0].hiringCost, 70000);
+      assert.equal(report.campaigns.length, 0);
+      const audio = report.research.find(r => r.spec === "Audio");
+      assert.equal(audio.monthlyWages, 30000);
+      return tool("research", { target: audio.id, note: "Invest in audio." });
+    }
+    if (actor.id === 9) {
+      assert.equal(report.ledger.length, 0);
+      assert.equal(report.launches[0].due, "12/1990");
+      assert.equal(report.launches[0].canRelease, false);
+      assert.equal(report.campaigns[0].name, "Sound");
+      return tool("promote", { target: report.campaigns[0].id, amount: 35000, note: "Build awareness." });
+    }
     const [item] = report;
     if (buying) {
       assert.equal(item.price, 3000);
@@ -52,7 +68,7 @@ try {
   assert.equal(result.failed, false);
   child.stdin.end([session, id, "last", result.payload].join(":") + "\n");
   assert.deepEqual(await exit, [0, null]);
-  console.log("Passed: C# market → four independent Pi tool loops (fake model) → C# pricing, trade, store and queued sequel.");
+  console.log("Passed: C# market → six independent Pi tool loops (fake model) → pricing, trade, store, sequel, R&D and campaign.");
 } finally {
   if (child.exitCode === null) child.kill();
 }

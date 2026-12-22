@@ -1,15 +1,33 @@
 import { decide } from "./executive.mjs";
 
-const text = s => Buffer.from(s, "base64").toString("utf8");
 const encode = s => Buffer.from(s).toString("base64");
+function text(s) {
+  const bytes = Buffer.from(s, "base64");
+  if (bytes.toString("base64") !== s) throw new Error("Invalid market text");
+  return bytes.toString("utf8");
+}
 function number(s) {
-  if (!s || !Number.isFinite(Number(s))) throw new Error("Invalid market figure");
+  if (!/^[+-]?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?$/.test(s) || !Number.isFinite(Number(s)))
+    throw new Error("Invalid market figure");
   return Number(s);
 }
-function uint(s, minimum = 0) {
-  const value = Number(s);
-  if (!/^\d+$/.test(s) || value < minimum || value > 0xffffffff) throw new Error("Invalid market integer");
+function positive(s) {
+  const value = number(s);
+  if (value <= 0) throw new Error("Invalid positive market figure");
   return value;
+}
+function month(s) {
+  if (!/^(0[1-9]|1[0-2])\/\d{4}$/.test(s)) throw new Error("Invalid market month");
+  return s;
+}
+function uint(s, minimum = 0, maximum = 0xffffffff) {
+  const value = Number(s);
+  if (!/^\d+$/.test(s) || value < minimum || value > maximum) throw new Error("Invalid market integer");
+  return value;
+}
+function flag(s) {
+  if (s !== "0" && s !== "1") throw new Error("Invalid market flag");
+  return s === "1";
 }
 
 // Mirror Meeting.cs. Read only the single complete line belonging to our session.
@@ -21,11 +39,12 @@ export function request(settings, session) {
   const [, id, payload] = line.split(":");
   const snapshot = {
     actors: [], stores: [], quotes: [], markets: [], releases: [], projects: [], opportunities: [], financials: [],
+    ledger: [], launches: [], campaigns: [], research: [], staff: [], candidates: [],
   };
   const rows = text(payload).replace(/\n$/, "").split("\n");
   for (const row of rows) {
     const [tag, ...f] = row.split("\t");
-    if (tag === "month" && f.length === 1 && /^\d{2}\/\d{4}$/.test(f[0])) snapshot.month = f[0];
+    if (tag === "month" && f.length === 1) snapshot.month = month(f[0]);
     else if (tag === "store" && f.length === 4) snapshot.stores.push({
       owner: text(f[0]), name: text(f[1]), share: number(f[2]), cut: number(f[3]),
     });
@@ -42,9 +61,9 @@ export function request(settings, session) {
       actorId: uint(f[0]), category: text(f[1]), recognition: number(f[2]), totalUsers: number(f[3]),
       leader: text(f[4]), topProduct: text(f[5]), topUsers: number(f[6]), topPrice: number(f[7]),
     });
-    else if (tag === "release" && f.length === 10 && /^[01]$/.test(f[9])) snapshot.releases.push({
+    else if (tag === "release" && f.length === 10) snapshot.releases.push({
       actorId: uint(f[0]), id: uint(f[1]), category: text(f[2]), name: text(f[3]), users: number(f[4]),
-      lifetimeUnits: number(f[5]), price: number(f[6]), minimum: uint(f[7]), maximum: uint(f[8]), subscription: f[9] === "1",
+      lifetimeUnits: number(f[5]), price: number(f[6]), minimum: uint(f[7]), maximum: uint(f[8]), subscription: flag(f[9]),
     });
     else if (tag === "project" && f.length === 4) snapshot.projects.push({
       actorId: uint(f[0]), category: text(f[1]), name: text(f[2]), status: text(f[3]),
@@ -55,16 +74,40 @@ export function request(settings, session) {
     else if (tag === "financial" && f.length === 3) snapshot.financials.push({
       actorId: uint(f[0]), delta: number(f[1]), months: uint(f[2]),
     });
+    else if (tag === "ledger" && f.length === 5) snapshot.ledger.push({
+      actorId: uint(f[0]), category: text(f[1]), latest: number(f[2]), prior: number(f[3]), periods: uint(f[4], 1, 2),
+    });
+    else if (tag === "launch" && f.length === 8) snapshot.launches.push({
+      actorId: uint(f[0]), id: uint(f[1], 1), name: text(f[2]), due: month(text(f[3])), remainingWork: number(f[4]),
+      scheduledMonths: uint(f[5]), canRelease: flag(f[6]), maxDelay: uint(f[7], 0, 3),
+    });
+    else if (tag === "campaign" && f.length === 5) snapshot.campaigns.push({
+      actorId: uint(f[0]), id: uint(f[1], 1), name: text(f[2]), awareness: number(f[3]), maxBudget: uint(f[4]),
+    });
+    else if (tag === "research" && f.length === 7) snapshot.research.push({
+      actorId: uint(f[0]), id: uint(f[1]), spec: text(f[2]), year: uint(f[3]), eta: month(text(f[4])),
+      patent: flag(f[5]), monthlyWages: positive(f[6]),
+    });
+    else if (tag === "staff" && f.length === 4) snapshot.staff.push({
+      actorId: uint(f[0]), age: number(f[1]), monthlySalary: number(f[2]), focus: number(f[3]),
+    });
+    else if (tag === "candidate" && f.length === 6) snapshot.candidates.push({
+      actorId: uint(f[0]), id: uint(f[1], 1), age: number(f[2]), creativity: number(f[3]),
+      monthlySalary: number(f[4]), hiringCost: number(f[5]),
+    });
     else throw new Error("Invalid market record");
   }
   const ids = new Set(snapshot.actors.map(actor => actor.id));
   if (!snapshot.month || !ids.size || ids.size > 6 || ids.size !== snapshot.actors.length)
     throw new Error("Invalid meeting roster");
-  for (const rows of [snapshot.markets, snapshot.releases, snapshot.projects, snapshot.opportunities, snapshot.financials]) {
+  for (const rows of [snapshot.markets, snapshot.releases, snapshot.projects, snapshot.opportunities, snapshot.financials,
+    snapshot.ledger, snapshot.launches, snapshot.campaigns, snapshot.research, snapshot.staff, snapshot.candidates]) {
     if (rows.some(row => !ids.has(row.actorId))) throw new Error("Invalid market actor");
   }
   if (new Set(snapshot.financials.map(row => row.actorId)).size !== snapshot.financials.length)
     throw new Error("Duplicate financial record");
+  if (new Set(snapshot.staff.map(row => row.actorId)).size !== snapshot.staff.length)
+    throw new Error("Duplicate lead record");
   return { id, snapshot };
 }
 

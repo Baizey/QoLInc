@@ -5,13 +5,28 @@ using System.Text;
 
 namespace QoLInc
 {
+    // IDs are local to a single meeting. A model cannot name a global game
+    // object or substitute another executive's product.
+    internal abstract class ExecutiveOrder
+    {
+        public readonly SimulatedCompany Company;
+
+        public abstract bool Accepts(string kind, uint amount);
+        public abstract string Execute(MarketSimulation market, SDateTime now, uint amount);
+
+        protected ExecutiveOrder(SimulatedCompany company)
+        {
+            Company = company;
+        }
+    }
+
     internal class Decision
     {
         public Executive Actor;
         public string Kind, Note;
         public uint Amount;
         public ShareQuote Quote;
-        public ProductOrder Product;
+        public ExecutiveOrder Instruction;
     }
 
     // Only the native mod setting and a mod-local XML asset cross processes.
@@ -67,7 +82,7 @@ namespace QoLInc
                 int months;
                 double delta = council.CashChange(actor, Month, out months);
                 Row(output, "financial", buyer.ID, delta, months);
-                desk.Report(output, game.simulation, buyer, now);
+                desk.Report(output, game, buyer, now);
                 if (!council.Tradable(game, buyer, Month)) continue;
                 foreach (SimulatedCompany issuer in game.simulation.Companies.Values)
                 {
@@ -110,11 +125,6 @@ namespace QoLInc
                     foreach (char c in order.Note) if (Char.IsControl(c)) return null;
                     switch (order.Kind)
                     {
-                        case "develop":
-                        case "reprice":
-                            order.Product = desk.Resolve(order, target);
-                            if (order.Product == null) return null;
-                            break;
                         case "buy":
                             if (target == 0 || target > quotes.Count) return null;
                             order.Quote = quotes[(int)target - 1];
@@ -129,7 +139,10 @@ namespace QoLInc
                         case "error":
                             if (target != 0 || order.Amount != 0) return null;
                             break;
-                        default: return null;
+                        default:
+                            order.Instruction = desk.Resolve(order, target);
+                            if (order.Instruction == null) return null;
+                            break;
                     }
                     orders.Add(order);
                 }

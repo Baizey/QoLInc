@@ -165,7 +165,12 @@ namespace QoLInc
                 if (decision.Kind == "error") failed = true;
                 Apply(game, now, decision);
             }
-            if (failed) Stop("Codex error · Check Activity and companion");
+            if (decisions.Exists(d => d.Actor.Company.LeadDesigner != d.Actor.Lead))
+            {
+                Selected.Clear();
+                Stop("Leadership changed · Reselect executives");
+            }
+            else if (failed) Stop("Codex error · Check Activity and companion");
             else if (parts[2] == "last") Stop("Round limit reached · See Activity");
             else Status = "Codex · Monthly meetings active";
         }
@@ -178,7 +183,7 @@ namespace QoLInc
             if (!Selected.TryGetValue(company, out selected) || selected != actor.Lead || !Eligible(game, company) ||
                 company.LeadDesigner != actor.Lead) return;
             string action = null;
-            if (order.Product != null) action = order.Product.Execute(game.simulation, now, order.Amount);
+            if (order.Instruction != null) action = order.Instruction.Execute(game.simulation, now, order.Amount);
             else if (order.Kind == "hold") action = "Held";
             else if (order.Kind == "cut" && actor.SetCut(game, order.Amount))
                 action = "Fee → " + (order.Amount / 10000.0).ToString("P2");

@@ -195,6 +195,106 @@ test("read-only portfolios and markets without opportunities don't unlock a riva
   assert.equal(result.kind, "hold");
 });
 
+const operations = {
+  ...products,
+  launches: [
+    { actorId: 8, id: 21, canRelease: true, maxDelay: 0 },
+    { actorId: 8, id: 22, canRelease: false, maxDelay: 1 },
+    { actorId: 8, id: 23, canRelease: true, maxDelay: 3 },
+    { actorId: 9, id: 90, canRelease: true, maxDelay: 3 },
+  ],
+  campaigns: [{ actorId: 8, id: 24, maxBudget: 50 }, { actorId: 8, id: 25, maxBudget: 500 },
+    { actorId: 8, id: 26, maxBudget: 0 }, { actorId: 9, id: 90, maxBudget: 900 }],
+  research: [{ actorId: 8, id: 0, patent: false }, { actorId: 8, id: 27 }, { actorId: 9, id: 90 }],
+  candidates: [{ actorId: 8, id: 28 }, { actorId: 9, id: 90 }],
+};
+const offers = { release: [21, 23], delay: [22, 23], promote: [24, 25], research: [27], appoint: [28] };
+const order = (kind, target, amount) => call(kind, amount === undefined ? { target, note } : { target, amount, note });
+
+function afterOperations(data, ...blocks) {
+  const turns = [reply(call("inspect_operations")), reply(...blocks)];
+  return decide(data, actor, async () => turns.shift());
+}
+
+test("one parallel report turn unlocks only offered operating targets and preserves them through turn three", async () => {
+  let turns = 0;
+  const result = await decide(operations, actor, async context => {
+    const [system] = normalizeContext(context).messages;
+    const tools = new Map(system.toolsAdded.map(tool => [tool.name, tool]));
+    assert.ok(tools.has("inspect_operations"));
+    for (const [kind, ids] of Object.entries(offers)) {
+      assert.deepEqual(tools.get(kind)?.parameters.properties.target.enum, turns ? ids : undefined);
+    }
+    if (++turns === 1) return reply(call("inspect_portfolio"), call("inspect_operations"), call("research_markets"));
+    assert.ok(tools.has("develop") && tools.has("reprice"));
+    if (turns === 2) return reply(call("inspect_stores"));
+    return reply(order("release", 23));
+  });
+  assert.deepEqual(result, { kind: "release", target: 23, amount: 0, note });
+  assert.equal(turns, 3);
+});
+
+test("no operations tool for rival-only rows and no actions for read-only operations", async () => {
+  const rival = { ...snapshot, candidates: [{ actorId: 9, id: 1 }] };
+  await assert.rejects(decide(rival, actor, async () => reply(call("inspect_operations"))), /Unavailable/);
+  const data = { ...rival, research: [{ actorId: 8, id: 0 }], launches: [{ actorId: 8, id: 1, canRelease: false, maxDelay: 0 }],
+    campaigns: [{ actorId: 8, id: 2, maxBudget: 0 }] };
+  const result = await decide(data, actor, async ({ messages, tools }) => {
+    assert.ok(!tools.some(tool => Object.hasOwn(offers, tool.name)));
+    if (messages.length === 1) return reply(call("inspect_operations"));
+    return reply(call("hold", { note }));
+  });
+  assert.equal(result.kind, "hold");
+});
+
+test("every operating action requires its report and a unique actor-, kind- and eligibility-matched target", async () => {
+  for (const [kind, section, target, wrong, amount] of [
+    ["release", "launches", 21, 22], ["delay", "launches", 22, 21, 1], ["promote", "campaigns", 24, 26, 50],
+    ["research", "research", 27, 28], ["appoint", "candidates", 28, 27],
+  ]) {
+    const action = order(kind, target, amount);
+    assert.deepEqual(await afterOperations(operations, action), { kind, target, amount: amount ?? 0, note });
+    await assert.rejects(afterReports(action, operations), /Unavailable/);
+    for (const id of [0, -1, 90, wrong, opportunity.id, target + 0.1, String(target), null]) {
+      await assert.rejects(afterOperations(operations, order(kind, id, amount)), /target/);
+    }
+    const duplicate = { ...operations, [section]: [...operations[section], { actorId: 8, id: target }] };
+    await assert.rejects(afterOperations(duplicate, action), /target|Unavailable/);
+  }
+});
+
+test("research can replace ongoing work, but never a current patent or a rival's project", async () => {
+  const patent = { actorId: 8, id: 0, patent: true };
+  const offer = { actorId: 8, id: 27, patent: false };
+  const action = order("research", offer.id);
+  await assert.rejects(afterOperations({ ...operations, research: [patent, offer] }, action), /Unavailable/);
+  const research = [{ ...patent, patent: false }, offer, { ...patent, actorId: 9 }];
+  assert.equal((await afterOperations({ ...operations, research }, action)).target, offer.id);
+});
+
+test("delay and promote enforce the selected target's integer limit, not another offer's", async () => {
+  for (const [kind, target, maximum] of [["delay", 22, 1], ["delay", 23, 3], ["promote", 24, 50], ["promote", 25, 500]]) {
+    const set = amount => afterOperations(operations, order(kind, target, amount));
+    for (const amount of [1, maximum]) assert.equal((await set(amount)).amount, amount);
+    for (const amount of [-1, 0, 0.5, maximum + 1, "1", true, NaN, Infinity, undefined]) {
+      await assert.rejects(set(amount), /amount|arguments/);
+    }
+  }
+});
+
+test("malformed operating calls, mixed batches and unexpected arguments fail closed", async () => {
+  const act = order("appoint", 28);
+  for (const blocks of [
+    [call("inspect_operations", { actorId: 9 })], [{ ...call("inspect_operations"), argumentsError: "malformed" }],
+    [call("inspect_operations"), act], [act],
+  ]) await assert.rejects(decide(operations, actor, async () => reply(...blocks)), /arguments|Unavailable/);
+  for (const blocks of [
+    [act, order("release", 21)], [call("inspect_stores"), act], [{ ...act, argumentsError: "truncated" }],
+    [{ ...act, id: "inspect_operations" }], [order("appoint", 28, 0)], [order("research", 27, 0)], [order("release", 21, 0)],
+    [call("delay", { target: 22, amount: 1, note, actorId: 9 })], [call("promote", { target: 24, amount: 20 })],
+  ]) await assert.rejects(afterOperations(operations, ...blocks), /alone|arguments|call id/);
+});
+
 test("minutes must be trimmed, nonempty, single-line and fit 140 UTF-16 code units", async () => {
   const minute = "🎲".repeat(70);
   assert.equal((await once(call("hold", { note: minute }))).note, minute);
