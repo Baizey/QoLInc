@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { convene, request } from "./meeting.mjs";
+import { review } from "./replay.mjs";
 
 const session = "a".repeat(32);
 const id = "b".repeat(32);
@@ -29,6 +30,54 @@ function call(name, args = {}) {
 function reply(...content) {
   return { role: "assistant", stopReason: "toolUse", content };
 }
+
+test("a full roster runs six at once and replays every receipt in original order", async () => {
+  const ids = Array.from({ length: 25 }, (_, i) => i + 1);
+  const { snapshot } = meeting(...ids.slice(1).map(actor));
+  let busy = 0, peak = 0;
+  const finished = [];
+  const result = await convene(snapshot, async ({ messages }) => {
+    const who = JSON.parse(messages[0].content).actor.id;
+    peak = Math.max(peak, ++busy);
+    if (who === 1) await new Promise(resolve => setImmediate(resolve));
+    await Promise.resolve();
+    finished.push(who);
+    busy--;
+    return reply(call("hold", { ...plan, note: "Decision " + who }));
+  }, undefined, true);
+  assert.equal(peak, 6);
+  assert.notDeepEqual(finished, ids);
+  assert.equal(result.failed, false);
+  assert.deepEqual(result.turns.map(t => t.briefing.actor.id), ids);
+  const rows = decode(result.payload).split("\n").map(row => row.split("\t"));
+  assert.deepEqual(rows.map(f => [Number(f[0]), decode(f[4])]), ids.map(who => [who, "Decision " + who]));
+  const receipts = ids.toReversed().map(who => [who, "held", encode("Held"), 50000].join("\t") + "\n").join("");
+  const { results } = request("[IntrigueRequest]\n" + session + ":" + id + ":receipt:last:" + encode(receipts) + "\n", session);
+  const log = [
+    { version: 1, event: "proposals", meetingId: id, model: "scripted-test", source: "rehearsal", turns: result.turns },
+    { version: 1, event: "receipt", meetingId: id, results },
+  ].map(e => JSON.stringify(e)).join("\n");
+  assert.equal(review(log).match(/HELD:/g).length, ids.length);
+  assert.throws(() => meeting(...ids.slice(1).map(actor), actor(25)), /roster/);
+});
+
+test("large snapshots above the former 1 MiB cap work; oversized requests fail before inference", () => {
+  const store = ["store", encode("Studio"), encode("X".repeat(600000)), 0.1, 1500];
+  assert.equal(meeting(store).snapshot.stores[0].name.length, 600000);
+  assert.throws(() => meeting(...Array(8).fill(store)), /Oversized/);
+});
+
+test("stop cancels the active roster without starting queued executives or returning partial orders", async () => {
+  const { snapshot } = meeting(...Array.from({ length: 18 }, (_, i) => actor(i + 2)));
+  const stop = new AbortController();
+  let calls = 0;
+  const result = await convene(snapshot, async () => {
+    if (++calls === 6) stop.abort();
+    return reply(call("hold", { ...plan, note: "Stop" }));
+  }, stop.signal, true);
+  assert.equal(calls, 6);
+  assert.equal(result, null);
+});
 
 test("a looping executive exhausts only its own budget and gets no fallback action", async () => {
   let loops = 0;

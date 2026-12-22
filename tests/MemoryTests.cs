@@ -103,7 +103,7 @@ partial class IntrigueTests
         council.Stop("Test");
         council.Selected.Clear();
         game.simulation.Companies.Remove(owner.ID);
-        SimulatedCompany[] rivals = new SimulatedCompany[6];
+        SimulatedCompany[] rivals = new SimulatedCompany[25];
         List<string> orders = new List<string>();
         for (int i = 0; i < rivals.Length; i++)
         {
@@ -113,7 +113,8 @@ partial class IntrigueTests
         Start(rivals);
         council.Begin(game, Date(4));
         string valid = String.Join("\n", orders.ToArray());
-        Check(council.Pending.Parse(Meeting.Encode(valid)) != null, "Six maximum Unicode records rejected");
+        Check(Meeting.Encode(valid).Length > 32768 && council.Pending.Parse(Meeting.Encode(valid)) != null,
+            "Large roster of maximum Unicode plans rejected");
         foreach (string invalid in new string[] { new String('a', 361), "bad\nplan", "bad\u2028plan", "\u200b", " x", "\t", "" })
         {
             orders[5] = Plan("8 hold 0 0", invalid, "Review", "");
@@ -121,7 +122,7 @@ partial class IntrigueTests
         }
         council.Receive(game, Date(4), Reply(valid));
         council.Save(snapshot);
-        Check(snapshot.Get<Dictionary<uint, WriteDictionary>>("IntrigueRecords", null).Count == 6,
+        Check(snapshot.Get<Dictionary<uint, WriteDictionary>>("IntrigueRecords", null).Count == rivals.Length,
             "Left records for a defunct company");
     }
 

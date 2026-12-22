@@ -38,6 +38,7 @@ namespace QoLInc
         public readonly int Month;
         public readonly string Id = Guid.NewGuid().ToString("N");
         public readonly string Request;
+        public readonly int TimeoutSeconds;
         private readonly Dictionary<uint, Executive> actors = new Dictionary<uint, Executive>();
         private readonly HashSet<uint> planned = new HashSet<uint>();
         private readonly ProductDesk desk;
@@ -76,6 +77,8 @@ namespace QoLInc
         public Meeting(RivalCouncil council, GameSettings game, SDateTime now, List<Executive> selected, string session)
         {
             Month = RivalCouncil.Month(now);
+            // Companion runs six conversations at a time, each with a 110s deadline.
+            TimeoutSeconds = 15 + 110 * ((selected.Count + 5) / 6);
             StringBuilder output = new StringBuilder();
             Row(output, "month", (now.Month + 1).ToString("00") + "/" + now.RealYear);
             foreach (DistributionPlatform store in game.simulation.DistributionPlatforms)
@@ -141,8 +144,8 @@ namespace QoLInc
         // Validate the entire batch before performing the first native call.
         public List<Decision> Parse(string payload)
         {
-            // Six orders with up to 920 UTF-16 units each, base64 twice.
-            if (payload.Length > 32768) return null;
+            // Per actor: 920 UTF-16 units, framing and two layers of base64.
+            if (payload.Length > 5120L * actors.Count) return null;
             List<Decision> orders = new List<Decision>();
             HashSet<uint> seen = new HashSet<uint>();
             string decoded = Decode(payload);

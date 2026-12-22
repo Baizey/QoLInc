@@ -18,7 +18,7 @@ namespace QoLInc
         private readonly Text[] actions = new Text[PageSize];
         private readonly Image[] stripes = new Image[PageSize];
         private RectTransform panel;
-        private Button mode, toggle, back, next;
+        private Button mode, toggle, back, next, addAll, clear;
         private Text status, pages;
         private bool history, confirm;
         private int page, month;
@@ -68,7 +68,17 @@ namespace QoLInc
             }
             back = Button("Previous", delegate { page--; Refresh(); }, 0, 100);
             next = Button("Next", delegate { page++; Refresh(); }, 0, 100);
+            addAll = Button("Add all", delegate { Bulk(true); }, 10, 90);
+            clear = Button("Clear", delegate { Bulk(false); }, 108, 80);
             pages = ManagerUI.Label(panel.gameObject, 14, TextAnchor.MiddleCenter);
+            Refresh();
+        }
+
+        private void Bulk(bool add)
+        {
+            if (history || confirm || council.Enabled() || !Visible() || !QoLMeta.Playing()) return;
+            if (add) council.AddAll(GameSettings.Instance);
+            else council.ClearSelection();
             Refresh();
         }
 
@@ -82,6 +92,8 @@ namespace QoLInc
             }
             else
             {
+                council.RefreshDraft(GameSettings.Instance);
+                if (council.Selected.Count == 0) { Refresh(); return; }
                 offered = greeting();
                 confirm = true;
             }
@@ -118,14 +130,14 @@ namespace QoLInc
                 bound[i] = actor;
                 select[i] = ManagerUI.Button(stripes[i].gameObject, "Add", delegate {
                     if (council.Enabled() || confirm || !Visible()) return;
-                    if (!council.Selected.Remove(company) && council.Selected.Count < RivalCouncil.Limit)
+                    if (!council.Selected.Remove(company))
                         council.Selected.Add(company, actor.Lead);
                     Refresh();
                 });
             }
-            bool chosen = council.Selected.ContainsKey(company);
+            bool chosen = council.IsSelected(actor);
             select[i].gameObject.SetActive(true);
-            select[i].interactable = !council.Enabled() && !confirm && (chosen || council.Selected.Count < RivalCouncil.Limit);
+            select[i].interactable = !council.Enabled() && !confirm;
             select[i].GetComponentInChildren<Text>().text = chosen ? "Selected" : "Add";
             ManagerUI.Place(select[i], size.x - 124, (height - 28) / 2, 94, 26);
             people[i].text = company.Name + " · " + actor.Lead.FullName + "\n" +
@@ -141,13 +153,22 @@ namespace QoLInc
             refreshAt = Time.unscaledTime + 1f;
             mode.GetComponentInChildren<Text>().text = confirm ? "Cancel" : history ? "Executives" : "Activity";
             toggle.GetComponentInChildren<Text>().text = council.Enabled() ? "Stop Codex" : confirm ? "Confirm" : "Start Codex";
-            toggle.interactable = council.Enabled() || council.Selected.Count > 0;
             ManagerUI.Place(status, 268, 3, size.x - 278, 40);
             string logging = offered != null && offered.EndsWith(":record") ? " + local log" : "";
-            status.text = confirm ? "Share plans, accounts, staff, R&D and markets monthly via ChatGPT (OpenAI)" + logging + "?\nLead changes, launches, R&D, trades, spending, prices and existing deal fees persist." :
-                council.Selected.Count + "/" + RivalCouncil.Limit + " selected    ·    " + council.Status;
             List<Executive> plans = history ? null : RivalCouncil.Executives(GameSettings.Instance);
+            bool editing = !history && !confirm && !council.Enabled();
+            if (editing) council.RefreshDraft(GameSettings.Instance);
             if (!history) plans.Sort(Compare);
+            int selected = council.Selected.Count;
+            toggle.interactable = council.Enabled() || selected > 0;
+            status.text = confirm ? selected + " selected · Share plans, accounts, staff, R&D and markets monthly via OpenAI" + logging + "?\nLead changes, launches, R&D, trades, spending, prices and existing deal fees persist." :
+                selected + (history ? "" : "/" + plans.Count) + " selected    ·    " + council.Status;
+            addAll.gameObject.SetActive(!history);
+            clear.gameObject.SetActive(!history);
+            addAll.interactable = editing && selected < plans.Count;
+            clear.interactable = editing && selected > 0;
+            ManagerUI.Place(addAll, 10, size.y - 38, 90, 28);
+            ManagerUI.Place(clear, 108, size.y - 38, 80, 28);
             int count = history ? council.History.Count : plans.Count;
             int total = Math.Max(1, (count + PageSize - 1) / PageSize);
             page = Math.Max(0, Math.Min(page, total - 1));

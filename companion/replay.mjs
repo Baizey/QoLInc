@@ -1,44 +1,44 @@
 import { constants, open } from "node:fs/promises";
 
-import { pairReceipt } from "./journal.mjs";
+import { maxEventBytes, pairReceipt } from "./journal.mjs";
 import { validateRecordedOrder } from "./executive.mjs";
 
 function check(ok) {
   if (!ok) throw new Error("Invalid journal");
 }
 
-function parse(text) {
-  const meetings = [];
-  const seen = new Set();
-  for (const line of text.replace(/\n$/, "").split("\n")) {
-    const event = JSON.parse(line);
-    const { version, meetingId, model, source, turns } = event;
-    check(version === 1 && typeof meetingId === "string" && /^[a-f0-9]{32}$/.test(meetingId));
-    if (event.event === "receipt") {
-      const meeting = meetings.at(-1);
-      check(meeting);
-      meeting.results = pairReceipt(meeting, event);
-      continue;
-    }
-    check(event.event === "proposals" && !seen.has(meetingId));
-    seen.add(meetingId);
-    check(["game", "rehearsal"].includes(source) && typeof model === "string" && model.length);
-    check(!meetings.length || (source === meetings[0].source && model === meetings[0].model));
-    check(Array.isArray(turns) && turns.length > 0 && turns.length <= 6);
-    const { month } = turns[0].briefing;
-    check(typeof month === "string" && /^(0[1-9]|1[0-2])\/\d{4}$/.test(month));
-    const ids = new Set();
-    for (const { briefing, reports } of turns) {
-      const { actor, continuity } = briefing;
-      check(briefing.month === month && Array.isArray(reports));
-      check(Number.isInteger(actor.id) && actor.id >= 0 && actor.id <= 0xffffffff && !ids.has(actor.id));
-      check(Number.isFinite(actor.cash) && Number.isFinite(actor.fans));
-      check(!continuity || continuity.actorId === actor.id);
-      ids.add(actor.id);
-    }
-    meetings.push({ meetingId, model, source, turns, month });
+function append(meetings, line) {
+  const event = JSON.parse(line);
+  const { version, meetingId, model, source, turns } = event;
+  check(version === 1 && typeof meetingId === "string" && /^[a-f0-9]{32}$/.test(meetingId));
+  if (event.event === "receipt") {
+    const meeting = meetings.at(-1);
+    check(meeting);
+    meeting.results = pairReceipt(meeting, event);
+    return;
   }
-  return meetings;
+  check(event.event === "proposals" && meetings.length < 12 && !meetings.some(m => m.meetingId === meetingId));
+  check(["game", "rehearsal"].includes(source) && typeof model === "string" && model.length);
+  check(!meetings.length || (source === meetings[0].source && model === meetings[0].model));
+  check(Array.isArray(turns) && turns.length > 0);
+  const { month } = turns[0].briefing;
+  check(typeof month === "string" && /^(0[1-9]|1[0-2])\/\d{4}$/.test(month));
+  const ids = new Set();
+  for (const { briefing, reports } of turns) {
+    const { actor, continuity } = briefing;
+    check(briefing.month === month && Array.isArray(reports));
+    check(Number.isInteger(actor.id) && actor.id >= 0 && actor.id <= 0xffffffff && !ids.has(actor.id));
+    check(Number.isFinite(actor.cash) && Number.isFinite(actor.fans));
+    check(!continuity || continuity.actorId === actor.id);
+    ids.add(actor.id);
+  }
+  // A full-market report can be large. Keep only the display text and the
+  // identity and action fields needed for pairing and later observations.
+  const summary = turns.map(turn => ({
+    briefing: { actor: turn.briefing.actor }, order: turn.order && { kind: turn.order.kind },
+    facts: metrics(turn), proposal: proposal(turn),
+  }));
+  meetings.push({ meetingId, model, source, turns: summary, month });
 }
 
 function quote(value) {
@@ -105,7 +105,12 @@ function metrics({ briefing: { actor, counts }, reports, calls }) {
 }
 
 export function review(text) {
-  const meetings = parse(text);
+  const meetings = [];
+  for (const line of text.replace(/\n$/, "").split("\n")) append(meetings, line);
+  return render(meetings);
+}
+
+function render(meetings) {
   const { source, model } = meetings[0];
   const lines = [`${source === "game" ? "GAME" : "REHEARSAL (not game outcomes)"} · ${quote(model)}`,
     "Observed changes, not causal effects, profit or counterfactuals. Deltas are from the briefing unless noted."];
@@ -114,8 +119,8 @@ export function review(text) {
     for (const turn of meeting.turns) {
       const { actor } = turn.briefing;
       const result = meeting.results?.get(actor.id);
-      lines.push(`  #${actor.id} ${quote(actor.name)} / ${quote(actor.lead)} · ${metrics(turn)}`,
-        `    ${proposal(turn)}`,
+      lines.push(`  #${actor.id} ${quote(actor.name)} / ${quote(actor.lead)} · ${turn.facts}`,
+        `    ${turn.proposal}`,
         result ? `    ${result.status.toUpperCase()}: ${quote(result.detail)}` +
           (result.cash === null ? "" : ` · cash after batch ${result.cash}`) : "    UNCONFIRMED (no receipt)");
       const next = meetings[i + 1];
@@ -131,6 +136,32 @@ export function review(text) {
   return lines.join("\n");
 }
 
+async function readJournal(file) {
+  const meetings = [];
+  const chunks = [];
+  let length = 0;
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  function flush() {
+    append(meetings, decoder.decode(Buffer.concat(chunks, length)));
+    chunks.length = length = 0;
+  }
+  for await (const chunk of file.createReadStream({ autoClose: false })) {
+    let start = 0;
+    while (start < chunk.length) {
+      const end = chunk.indexOf(10, start);
+      const part = chunk.subarray(start, end < 0 ? chunk.length : end);
+      length += part.length;
+      check(length <= maxEventBytes);
+      chunks.push(part);
+      if (end < 0) break;
+      flush();
+      start = end + 1;
+    }
+  }
+  if (length) flush();
+  return render(meetings);
+}
+
 if (import.meta.main && process.argv.length !== 3) {
   console.error("Use node companion/replay.mjs FILE");
   process.exitCode = 2;
@@ -139,9 +170,8 @@ if (import.meta.main && process.argv.length !== 3) {
     const file = await open(process.argv[2], constants.O_RDONLY | constants.O_NONBLOCK);
     try {
       const stat = await file.stat();
-      check(stat.isFile() && stat.size > 0 && stat.size <= 64 * 1024 * 1024);
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.readFile());
-      console.log(review(text));
+      check(stat.isFile() && stat.size > 0);
+      console.log(await readJournal(file));
     } finally { await file.close(); }
   } catch {
     // Never echo a bad line, the path, or JSON.parse diagnostics to the terminal.

@@ -1,5 +1,7 @@
 import { open } from "node:fs/promises";
 
+export const maxEventBytes = 64 * 1024 * 1024;
+
 // v1 records only gameplay fields, never a provider response or the mailbox envelope.
 const projects = "actorId category name status";
 const research = "actorId id spec year eta patent monthlyWages";
@@ -89,7 +91,9 @@ export async function openJournal(path, model, source) {
   const file = await open(path, "wx", 0o600);
   async function record(event, meetingId, data) {
     if (typeof meetingId !== "string" || !/^[a-f0-9]{32}$/.test(meetingId)) throw new Error("Invalid meeting ID");
-    await file.writeFile(JSON.stringify({ version: 1, event, meetingId, ...data }) + "\n");
+    const line = JSON.stringify({ version: 1, event, meetingId, ...data });
+    if (Buffer.byteLength(line) > maxEventBytes) throw new Error("Oversized journal event");
+    await file.writeFile(line + "\n");
     await file.sync();
   }
   return {

@@ -16,16 +16,27 @@ export async function runMailbox({ game, model, rounds, signal, connect, record,
   const temp = reply + "." + session;
   const greeting = record ? "record" : "ready";
   const envelope = value => "<Intrigue>" + session + ":" + value + "</Intrigue>";
-  const current = async () => request(await readFile(settings, "utf8"), session);
+  // Re-read consent on every call, but decode a large unchanged snapshot once.
+  let previous, parsed;
+  async function current() {
+    const contents = await readFile(settings, "utf8");
+    if (contents !== previous) {
+      parsed = request(contents, session);
+      previous = contents;
+    }
+    return parsed;
+  }
 
   async function publish(value) {
+    signal.throwIfAborted();
     await writeFile(temp, envelope(value), { flag: "wx", mode: 0o600 });
+    signal.throwIfAborted();
     await rename(temp, reply);
   }
 
   async function deliberate({ id, snapshot }) {
     const cancel = new AbortController();
-    const deadline = AbortSignal.any([signal, cancel.signal, AbortSignal.timeout(110_000)]);
+    const active = AbortSignal.any([signal, cancel.signal]);
     async function check() {
       try {
         if ((await current())?.id !== id) cancel.abort();
@@ -39,7 +50,7 @@ export async function runMailbox({ game, model, rounds, signal, connect, record,
       return complete(context, turnSignal);
     }
     try {
-      return await convene(snapshot, authorized, deadline, !!journal);
+      return await convene(snapshot, authorized, active, !!journal);
     } finally {
       clearInterval(monitor);
     }
@@ -66,7 +77,7 @@ export async function runMailbox({ game, model, rounds, signal, connect, record,
     complete = await connect(model, signal);
     signal.throwIfAborted();
     await publish(greeting);
-    if (source === "game") console.log("Ready. Market → Corporate Intrigue → select executives → Start Codex. Ctrl+C to stop.");
+    if (source === "game") console.log("Ready. Development → Corporate Intrigue → select executives → Start Codex. Ctrl+C to stop.");
     const seen = new Set();
     while (rounds > 0) {
       await sleep(350, null, { signal });
@@ -79,7 +90,7 @@ export async function runMailbox({ game, model, rounds, signal, connect, record,
       console.log(snapshot.month + " · " + snapshot.actors.length + " executives");
       const result = await deliberate(meeting);
       signal.throwIfAborted();
-      if ((await current())?.id !== id) break;
+      if (!result || (await current())?.id !== id) break;
       if (result.failed) {
         console.error("At least one turn failed. Stopping after this batch.");
         rounds = 0;
