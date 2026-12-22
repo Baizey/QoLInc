@@ -12,25 +12,43 @@ Experimental single-player code mod. Split a team into three shifts, plan staff 
 4. In **Manage Staff**, click **Coverage** beside **Schedule**. In narrow windows it appears one row lower, opposite **Permanent**. Select anyone you want to protect before opening the planner.
 5. In **Your releases**, start support for a product and check **Auto patch** beside its name. Assign teams that can both handle tickets and program fixes.
 6. Open **Market → Product Manager** or search for **Product Manager** in the game. This is a separate window. My Releases and All Releases can stay open.
-7. **Market → Corporate Intrigue** previews rival plans. Use **Enable → Confirm** on a duplicate save to run them monthly. Leave it off for vanilla decisions.
+7. **Market → Corporate Intrigue** shows rival executives. Optional [Codex setup](#corporate-intrigue-experimental) below. Other features work without the companion.
 
 For a standard Linux Steam installation, from this checkout:
 
 ```bash
 game="$HOME/.local/share/Steam/steamapps/common/Software Inc"
 mkdir -p "$game/DLLMods/QoLInc"
+# MarketTool.cs replaced ProductManager.cs. Remove only the obsolete source when upgrading.
+rm -f "$game/DLLMods/QoLInc/ProductManager.cs"
 cp QoLInc/*.cs "$game/DLLMods/QoLInc/"
 ```
 
 ## Corporate Intrigue (experimental)
 
-Available in single-player sandbox games with simulated companies. **Off by default, per save.** Read the executive list to see who is likely to act next. **Activity** keeps the last 64 decisions and leadership changes. Previews use current conditions; the game state is checked again at the monthly meeting. **Disable** stops future decisions. Completed trades and fee changes (including changes on existing distribution deals) remain in the game after disabling or uninstalling.
+In a single-player sandbox with simulated companies, pick up to six rivals. Each gets its own Codex conversation, the current lead designer's traits and creativity, company finances, business savvy, and a short board minute from its last successful turn. A change of lead stops the next meeting pending fresh consent. A successor starts with no personal minutes. The model decides whether to inspect stores, look up investments, change its own store fee, buy shares or hold. Vanilla AI continues. There is no scripted strategy fallback.
 
-Beta 1.8.42 has no separate CEO role. Each independent rival's current lead designer sets its strategy using personality and creativity. A successor brings a new strategy and forgets the old rivalry. The simulation runs locally alongside vanilla AI, without an AI service or network requests.
+### Connect your ChatGPT plan
 
-- **Store competition:** An open rival store can focus on a competitor at least 10 percentage points ahead. Aggressive leaders undercut; cautious ones protect their margins and keep larger reserves. Stubborn leaders remember a competitor for six months. The mod moves cuts by at most two percentage points per month. Ordinary game changes still apply.
-- **Investments:** Talent scouts favor creative leadership; others favor established audiences. A poorer holder may sell for liquidity or trim an off-strategy position. Buyers observe the game's available stock budget, keep $20M ($40M for cautious leaders) in reserve and spend at most 1–6% of cash, depending on style. At most one extra trade occurs across the market per month, with three months between deals involving the same companies. Trades move existing minority blocks in steps of at most 5% of the issuer, up to 24% ownership.
-- **Boundaries:** No player shares are bought or sold by the mod. Subsidiaries, rivals at least half owned by the player, companies under takeover and bankrupt companies are excluded. There are no automated acquisitions. Only built-in values and collections store the opt-in, meeting date, leaders, rivalries, cooldowns and history.
+Use a **duplicate save** and a local source install. Start the game with QoLInc enabled at least once. From the repository root, use Node 22.19+ and npm outside the game directory:
+
+```bash
+cd companion
+npm ci --ignore-scripts
+node index.mjs --models
+node index.mjs --game "$HOME/.local/share/Steam/steamapps/common/Software Inc" --model gpt-6-luna --rounds 1
+```
+
+1. Open the link printed by the companion and sign in with ChatGPT. This uses Pi AI's `openai-codex` OAuth provider directly. No Codex CLI, Pi account files, or API key. The login lives in memory until the companion exits. The model list is the packaged catalog; actual access and usage limits depend on your plan. Pick an explicit ID; no automatic substitution.
+2. Wait for **Ready**, then open **Market → Corporate Intrigue**. Add one or more rivals and choose **Start Codex → Confirm**. Keep the game paused for the first meeting. Check **Activity** for the order and the executive's explanation.
+3. The first meeting starts immediately unless a meeting already ran this month. Subsequent meetings occur monthly, even with the window closed. One meeting per launch by default; `--rounds` accepts 1–12. Each selected executive can make up to three model calls per meeting and submit one action. Multiple executives run concurrently. A failed turn stops further meetings; other valid decisions in that batch can still take effect.
+4. **Stop Codex** cancels pending game actions; Ctrl+C exits the companion. Already sent requests may count toward your plan. A lost connection or expired meeting never triggers a fallback move. Loading a save requires fresh selection and confirmation.
+
+**Privacy:** Confirmation allows the companion to send OpenAI the in-game date, selected company names, lead names, traits, creativity, business savvy, cash, fans, store fees and previous minutes. Inspection tools can send store names, owners (including yours), shares and commissions, and eligible stock quotes with issuer/holder names, prices, fans and ownership figures. Only game tools are offered. No shell, browser or file tools. No save files or ChatGPT credentials are passed through the mod.
+
+The local mailbox uses the game's native `DLLMods/QoLIncSetting.txt` and `DLLMods/QoLInc/Intrigue.xml`. Run one companion on a trusted machine. The session and meeting IDs prevent stale replies; local files are not a security boundary. A crash can leave readable game data there. If a stale reply prevents startup, verify no companion is running before removing only `DLLMods/QoLInc/Intrigue.xml`. The last 64 decisions, per-leader minutes, meeting date and cooldowns use built-in save types.
+
+**Effects persist after stopping or uninstalling.** Changes to existing distribution deals can affect you. Store fees move at most two percentage points per meeting within 5–30%. Purchases use eligible AI minority positions, including unselected AI holders, up to 5% of the issuer per trade and 24% total ownership. The native stock budget and a 6% cash cap apply, with three months between trades involving the same participants. Player shares, subsidiaries, companies at least half owned by the player, bankrupt companies and takeovers are excluded. Stale or conflicting orders can be rejected.
 
 ## Product Manager
 
@@ -75,9 +93,11 @@ The mod adjusts queued trips, not people at work or already on the bus. The game
 
 ## Validation
 
-Run `bash check.sh` with Bash and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the Workshop source in C# 3 mode against the installed assemblies and runs the schedulers against test doubles. No game files are distributed or modified.
+Run `bash check.sh` with Bash, Node 22.19+ and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the Workshop source in C# 3 mode against the installed assemblies and runs the schedulers against test doubles. No game files are distributed or modified.
 
-For Corporate Intrigue, open a duplicate sandbox save with multiple digital stores and AI shareholders. Check forecasts while disabled, cancel enabling, then confirm and cross a month boundary with the window closed. Compare Activity against store cuts and the shareholders' portfolios. Reload, check history, disable, and cross another month. Check a different save starts disabled. Confirm the duplicate opens without QoLInc. Also open both Market tools together and close them separately.
+The bridge test uses a fake provider with two independent tool loops. For offline provider and protocol checks run `cd companion && npm ci --ignore-scripts && npm test`. No sign-in or inference is required for tests.
+
+For Corporate Intrigue, open a duplicate sandbox save with multiple digital stores and AI shareholders. Try cancelling confirmation, then run one meeting. Compare Activity against store cuts and shareholders. Try stopping mid-request and advancing a month. Reload and verify history remains, with no automatic requests. Confirm the duplicate opens without QoLInc. Also open both Market tools together and close them separately.
 
 For Product Manager, keep My Releases and All Releases open with different filters and selections. Expand two markets, compare a rival, sort, search and scroll. Resize the window, hide a column and reopen. Check both Auto patch controls agree. Open **Details** on your own product and a rival, then reopen one to check focus. Cancel a sequel and try products with zero, one and several add-on types. Confirm the original lists are unchanged. Check **Digital distribution** with and without your own store, compare a rival platform and cancel a platform update. Check **Reach** against a single store, then compare **Net fees** with the itemized commission and exclusivity bills across a day change, month rollover and reload. Test closing the manager, changing saves and disabling the mod.
 

@@ -3,158 +3,98 @@ using System.Collections.Generic;
 
 namespace QoLInc
 {
-    // Beta 1 has lead designers, but no CEO object. Read the actual employee
-    // each meeting: poaching and succession can change a company's policy.
+    // The model sets policy. This captures who it is allowed to act for, and
+    // pins the exact objects seen before the asynchronous decision.
     internal class Executive
     {
         public readonly SimulatedCompany Company;
+        public readonly Employee Lead;
         public readonly string Identity;
-        public readonly string Style;
-        public readonly int Memory;
-        public readonly int Margin;
-        public readonly double Spending;
-        public readonly bool Scout;
-        public readonly bool Stubborn;
-        public readonly double Reserve;
+        public readonly DistributionPlatform Store;
+        private readonly SoftwareProduct software;
+        public readonly int Cut;
 
-        public Executive(SimulatedCompany company)
+        public Executive(SimulatedCompany company, MarketSimulation market)
         {
             Company = company;
-            Employee lead = company.LeadDesigner;
-            Identity = lead.Name + ":" + lead.BirthDate.ToInt();
-            HashSet<string> traits = new HashSet<string>(lead.PersonalityTraits ?? new string[0],
-                StringComparer.OrdinalIgnoreCase);
-            bool aggressive = traits.Contains("Mean") || traits.Contains("Cocky") || traits.Contains("Short-tempered");
-            bool cautious = traits.Contains("Pessimistic") || traits.Contains("Misanthropist");
-            bool outgoing = traits.Contains("Generous") || traits.Contains("Extrovert") || traits.Contains("Optimistic");
-            Scout = lead.Creativity >= .8f || traits.Contains("Naive") || traits.Contains("Goofy");
-            Stubborn = traits.Contains("Stubborn");
-            Memory = Stubborn ? 6 : aggressive ? 4 : 2;
-            Reserve = cautious && !aggressive ? 40000000 : 20000000;
-            if (aggressive)
+            Lead = company.LeadDesigner;
+            Identity = Lead.Name + ":" + Lead.BirthDate.ToInt();
+            Store = company.Distribution;
+            if (!LiveStore(Store) || Store.Owner != company || !market.DistributionPlatforms.Contains(Store))
+                Store = null;
+            if (Store != null)
             {
-                Style = "Aggressive";
-                Margin = -3;
-                Spending = .06;
-            }
-            else if (cautious)
-            {
-                Style = "Cautious";
-                Margin = 2;
-                Spending = .01;
-            }
-            else if (outgoing)
-            {
-                Style = "Expansionist";
-                Margin = -2;
-                Spending = .04;
-            }
-            else
-            {
-                Style = "Pragmatic";
-                Margin = 0;
-                Spending = .025;
+                software = Store.Software;
+                Cut = BasisPoints(Store);
             }
         }
 
-        // A cash-poor holder sells to replenish reserves. Otherwise only trim
-        // stakes outside its strategy, and respect a stubborn lead's refusal.
-        public bool WillSell(SimulatedCompany issuer)
+        public static bool LiveStore(DistributionPlatform store)
         {
-            if (Company.Money < Reserve) return true;
-            if (Stubborn) return false;
-            return Scout ? issuer.LeadDesigner.Creativity < .6f : issuer.Fans < 1000000;
+            return store != null && store.Open && store.Owner != null && store.Software != null &&
+                store.Owner.Distribution == store && !store.Owner.Bankrupt;
         }
 
-        // Reduce the appetite for a price war when the company lacks cash.
-        public int DesiredCut(DistributionPlatform rival)
+        public static int BasisPoints(DistributionPlatform store)
         {
-            int standard = (int)Math.Round(DistributionPlatform.AcceptableCut(Company.Distribution.MarketShare) * 100);
-            if (Company.Money < Reserve) return Math.Max(12, standard);
-            int target = standard + Margin;
-            if (rival != null)
-            {
-                int challenge = (int)Math.Round(rival.GetCut() * 100) + Margin;
-                target = Margin > 0 ? Math.Max(standard, challenge) : Math.Min(target, challenge);
-            }
-            return Math.Max(5, Math.Min(30, target));
+            return (int)Math.Round(store.GetCut() * 10000);
+        }
+
+        public bool SetCut(GameSettings game, uint amount)
+        {
+            if (amount < 500 || amount > 3000 || Math.Abs((int)amount - Cut) > 200 ||
+                !LiveStore(Store) || Store.Owner != Company || Store.Software != software ||
+                !game.simulation.DistributionPlatforms.Contains(Store) || BasisPoints(Store) != Cut || amount == Cut)
+                return false;
+            Store.SetCut(amount / 10000f, false);
+            return true;
         }
     }
 
-    // Trade existing minority positions only. NewStock.Seller is the issuer;
-    // NewStock.Buyer is the current holder who will receive the cash.
-    internal class Investment
+    // NewStock.Seller is the issuer; Buyer is the shareholder receiving cash.
+    internal class ShareQuote
     {
-        public readonly SimulatedCompany Buyer;
-        public readonly SimulatedCompany Issuer;
-        public readonly SimulatedCompany Holder;
-        public readonly uint Shares;
-        public readonly double Cost;
-        public readonly double Score;
-        private readonly NewStock stock;
+        public readonly SimulatedCompany Buyer, Issuer, Holder;
+        private readonly NewStock block;
+        private readonly uint total;
+        public readonly double Price;
+        public readonly uint MaxShares;
 
-        private Investment(Executive buyer, SimulatedCompany issuer, SimulatedCompany holder,
-            NewStock stock, uint shares, double cost)
+        public ShareQuote(SimulatedCompany buyer, SimulatedCompany issuer, SimulatedCompany holder, NewStock stock)
         {
-            Buyer = buyer.Company;
+            Buyer = buyer;
             Issuer = issuer;
             Holder = holder;
-            this.stock = stock;
-            Shares = shares;
-            Cost = cost;
-            // Talent scouts back creative leads. Others seek an existing audience.
-            double appeal = buyer.Scout ? issuer.LeadDesigner.Creativity : issuer.Fans / (issuer.Fans + 1000000.0);
-            Score = appeal + buyer.Company.BusinessSavy * .2 + buyer.Spending * 3 + cost / 100000000;
+            block = stock;
+            total = issuer.Shares;
+            Price = issuer.GetShareWorth(true);
+            MaxShares = Limit();
         }
 
-        public bool Execute(SDateTime now)
+        private uint Limit()
         {
-            return Issuer.TradeStock(Buyer, Shares, now, null, stock);
+            // Avoid native reverse splits, controlling blocks and cross-holdings.
+            if (!(Price >= 25) || Double.IsInfinity(Price) || total == 0 || total != Issuer.Shares ||
+                block.Seller != Issuer || block.Buyer != Holder || block.Shares == 0 || block.Shares >= total * .25 ||
+                Buyer == Holder || Buyer == Issuer || Holder == Issuer || !Holder.CanTakeStockFrom() ||
+                !Issuer.CanOwnStock(Buyer)) return 0;
+            double budget = Buyer.GetStockBudget(Buyer.Money * .06);
+            double room = (.24 - Issuer.GetCompanyShares(Buyer)) * total;
+            double quantity = Math.Min(Math.Min(room, block.Shares), Math.Min(total * .05, budget / Price));
+            return quantity >= 1 ? (uint)quantity : 0;
         }
 
-        private static bool Better(Investment a, Investment b)
+        public bool Execute(RivalCouncil council, GameSettings game, Executive actor, uint shares, SDateTime now)
         {
-            if (b == null || a.Score != b.Score) return b == null || a.Score > b.Score;
-            if (a.Buyer.ID != b.Buyer.ID) return a.Buyer.ID < b.Buyer.ID;
-            if (a.Issuer.ID != b.Issuer.ID) return a.Issuer.ID < b.Issuer.ID;
-            return a.Holder.ID < b.Holder.ID;
-        }
-
-        public static Investment Select(Dictionary<Company, Executive> eligible)
-        {
-            Investment best = null;
-            foreach (Executive target in eligible.Values)
-            {
-                SimulatedCompany issuer = target.Company;
-                if (issuer.Shares == 0 || issuer.NewStock.Count == 0) continue;
-                double price = issuer.GetShareWorth(true);
-                // Below this native split threshold TradeStock can renumber every holder.
-                if (!(price >= 25) || Double.IsInfinity(price)) continue;
-                foreach (NewStock block in issuer.NewStock)
-                {
-                    Executive owner;
-                    if (block.Seller != issuer || block.Buyer == null || !eligible.TryGetValue(block.Buyer, out owner) ||
-                        owner == target || block.Shares == 0 || block.Shares >= issuer.Shares * .25 ||
-                        !owner.Company.CanTakeStockFrom() || !owner.WillSell(issuer))
-                        continue;
-                    foreach (Executive bidder in eligible.Values)
-                    {
-                        SimulatedCompany buyer = bidder.Company;
-                        if (buyer == issuer || buyer == owner.Company || !(buyer.Money > bidder.Reserve) ||
-                            owner.Company.Money * 2 >= buyer.Money || !issuer.CanOwnStock(buyer)) continue;
-                        double budget = buyer.GetStockBudget(Math.Min(buyer.Money - bidder.Reserve, buyer.Money * bidder.Spending));
-                        double room = (.24 - issuer.GetCompanyShares(buyer)) * issuer.Shares;
-                        double quantity = Math.Min(Math.Min(room, block.Shares), Math.Min(issuer.Shares * .05, budget / price));
-                        if (!(quantity >= 1)) continue;
-                        uint shares = (uint)quantity;
-                        double cost = price * shares;
-                        if (cost < 10000 || cost > budget || !buyer.CanMakeTransaction(-cost)) continue;
-                        Investment offer = new Investment(bidder, issuer, owner.Company, block, shares, cost);
-                        if (Better(offer, best)) best = offer;
-                    }
-                }
-            }
-            return best;
+            // A lower current price is fine. Never spend more than the model authorized.
+            int month = RivalCouncil.Month(now);
+            if (Buyer != actor.Company || shares == 0 || shares > MaxShares ||
+                !council.Tradable(game, Buyer, month) || !council.Tradable(game, Issuer, month) ||
+                !council.Tradable(game, Holder, month) || !Issuer.NewStock.Contains(block)) return false;
+            double price = Issuer.GetShareWorth(true);
+            if (!(price >= 25 && price <= Price) || shares > Limit() || !Buyer.CanMakeTransaction(-price * shares))
+                return false;
+            return Issuer.TradeStock(Buyer, shares, now, null, block);
         }
     }
 }

@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace QoLInc
+{
+    internal class Decision
+    {
+        public Executive Actor;
+        public string Kind, Note;
+        public uint Amount;
+        public ShareQuote Quote;
+    }
+
+    // Only the native mod setting and a mod-local XML asset cross processes.
+    // Encode free text independently of the tabular framing, then wrap the
+    // whole snapshot as a single settings line, even for multiline names.
+    internal class Meeting
+    {
+        public readonly int Month;
+        public readonly string Id = Guid.NewGuid().ToString("N");
+        public readonly string Request;
+        private readonly Dictionary<uint, Executive> actors = new Dictionary<uint, Executive>();
+        private readonly List<ShareQuote> quotes = new List<ShareQuote>();
+
+        public static string Encode(string value)
+        {
+            return Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? ""));
+        }
+
+        private static string Decode(string value)
+        {
+            return Encoding.UTF8.GetString(Convert.FromBase64String(value));
+        }
+
+        private static void Row(StringBuilder output, params object[] fields)
+        {
+            for (int i = 0; i < fields.Length; i++)
+            {
+                if (i > 0) output.Append('\t');
+                output.Append(Convert.ToString(fields[i], CultureInfo.InvariantCulture));
+            }
+            output.Append('\n');
+        }
+
+        public Meeting(RivalCouncil council, GameSettings game, SDateTime now, List<Executive> selected, string session)
+        {
+            Month = RivalCouncil.Month(now);
+            StringBuilder output = new StringBuilder();
+            Row(output, "month", (now.Month + 1).ToString("00") + "/" + now.RealYear);
+            foreach (DistributionPlatform store in game.simulation.DistributionPlatforms)
+                if (Executive.LiveStore(store))
+                    Row(output, "store", Encode(store.Owner.Name), Encode(store.Software.Name), store.MarketShare,
+                        Executive.BasisPoints(store));
+            foreach (Executive actor in selected)
+            {
+                SimulatedCompany buyer = actor.Company;
+                actors.Add(buyer.ID, actor);
+                Row(output, "actor", buyer.ID, Encode(buyer.Name), Encode(actor.Lead.FullName),
+                    Encode(String.Join("\n", actor.Lead.PersonalityTraits ?? new string[0])), actor.Lead.Creativity,
+                    buyer.BusinessSavy, buyer.Money, buyer.Fans, actor.Store == null ? -1 : actor.Cut,
+                    Encode(council.Memory(actor)));
+                if (!council.Tradable(game, buyer, Month)) continue;
+                foreach (SimulatedCompany issuer in game.simulation.Companies.Values)
+                {
+                    if (buyer == issuer || !council.Tradable(game, issuer, Month)) continue;
+                    foreach (NewStock block in issuer.NewStock)
+                    {
+                        SimulatedCompany holder = block.Buyer as SimulatedCompany;
+                        if (!council.Tradable(game, holder, Month)) continue;
+                        ShareQuote quote = new ShareQuote(buyer, issuer, holder, block);
+                        if (quote.MaxShares == 0) continue;
+                        quotes.Add(quote);
+                        Row(output, "quote", quotes.Count, buyer.ID, Encode(issuer.Name), Encode(holder.Name),
+                            quote.Price.ToString("R", CultureInfo.InvariantCulture), quote.MaxShares, issuer.Shares,
+                            issuer.Fans, issuer.GetCompanyShares(buyer));
+                    }
+                }
+            }
+            Request = session + ":" + Id + ":" + Encode(output.ToString());
+        }
+
+        // Validate the entire batch before performing the first native call.
+        public List<Decision> Parse(string payload)
+        {
+            if (payload.Length > 16384) return null;
+            List<Decision> orders = new List<Decision>();
+            HashSet<uint> seen = new HashSet<uint>();
+            try
+            {
+                foreach (string row in Decode(payload).Split('\n'))
+                {
+                    string[] f = row.Split('\t');
+                    Decision order = new Decision();
+                    uint id, target;
+                    if (f.Length != 5 || !UInt32.TryParse(f[0], out id) || !actors.TryGetValue(id, out order.Actor) ||
+                        !seen.Add(id) || !UInt32.TryParse(f[2], out target) || !UInt32.TryParse(f[3], out order.Amount))
+                        return null;
+                    order.Kind = f[1];
+                    order.Note = Decode(f[4]).Trim();
+                    if (order.Note.Length == 0 || order.Note.Length > 140) return null;
+                    foreach (char c in order.Note) if (Char.IsControl(c)) return null;
+                    switch (order.Kind)
+                    {
+                        case "buy":
+                            if (target == 0 || target > quotes.Count) return null;
+                            order.Quote = quotes[(int)target - 1];
+                            if (order.Quote.Buyer != order.Actor.Company || order.Amount == 0 ||
+                                order.Amount > order.Quote.MaxShares) return null;
+                            break;
+                        case "cut":
+                            if (target != 0 || order.Actor.Store == null || order.Amount < 500 || order.Amount > 3000 ||
+                                Math.Abs((int)order.Amount - order.Actor.Cut) > 200) return null;
+                            break;
+                        case "hold":
+                        case "error":
+                            if (target != 0 || order.Amount != 0) return null;
+                            break;
+                        default: return null;
+                    }
+                    orders.Add(order);
+                }
+            }
+            catch (FormatException) { return null; }
+            return orders.Count == actors.Count ? orders : null;
+        }
+    }
+}
