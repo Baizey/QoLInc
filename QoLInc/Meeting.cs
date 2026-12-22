@@ -11,6 +11,7 @@ namespace QoLInc
         public string Kind, Note;
         public uint Amount;
         public ShareQuote Quote;
+        public ProductOrder Product;
     }
 
     // Only the native mod setting and a mod-local XML asset cross processes.
@@ -22,6 +23,7 @@ namespace QoLInc
         public readonly string Id = Guid.NewGuid().ToString("N");
         public readonly string Request;
         private readonly Dictionary<uint, Executive> actors = new Dictionary<uint, Executive>();
+        private readonly ProductDesk desk;
         private readonly List<ShareQuote> quotes = new List<ShareQuote>();
 
         public static string Encode(string value)
@@ -34,7 +36,7 @@ namespace QoLInc
             return Encoding.UTF8.GetString(Convert.FromBase64String(value));
         }
 
-        private static void Row(StringBuilder output, params object[] fields)
+        public static void Row(StringBuilder output, params object[] fields)
         {
             for (int i = 0; i < fields.Length; i++)
             {
@@ -53,14 +55,19 @@ namespace QoLInc
                 if (Executive.LiveStore(store))
                     Row(output, "store", Encode(store.Owner.Name), Encode(store.Software.Name), store.MarketShare,
                         Executive.BasisPoints(store));
+            desk = new ProductDesk(game.simulation);
             foreach (Executive actor in selected)
             {
                 SimulatedCompany buyer = actor.Company;
                 actors.Add(buyer.ID, actor);
                 Row(output, "actor", buyer.ID, Encode(buyer.Name), Encode(actor.Lead.FullName),
                     Encode(String.Join("\n", actor.Lead.PersonalityTraits ?? new string[0])), actor.Lead.Creativity,
-                    buyer.BusinessSavy, buyer.Money, buyer.Fans, actor.Store == null ? -1 : actor.Cut,
+                    buyer.BusinessSavy, actor.Cash, buyer.Fans, actor.Store == null ? -1 : actor.Cut,
                     Encode(council.Memory(actor)));
+                int months;
+                double delta = council.CashChange(actor, Month, out months);
+                Row(output, "financial", buyer.ID, delta, months);
+                desk.Report(output, game.simulation, buyer, now);
                 if (!council.Tradable(game, buyer, Month)) continue;
                 foreach (SimulatedCompany issuer in game.simulation.Companies.Values)
                 {
@@ -103,6 +110,11 @@ namespace QoLInc
                     foreach (char c in order.Note) if (Char.IsControl(c)) return null;
                     switch (order.Kind)
                     {
+                        case "develop":
+                        case "reprice":
+                            order.Product = desk.Resolve(order, target);
+                            if (order.Product == null) return null;
+                            break;
                         case "buy":
                             if (target == 0 || target > quotes.Count) return null;
                             order.Quote = quotes[(int)target - 1];

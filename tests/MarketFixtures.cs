@@ -7,7 +7,7 @@ partial class GameSettings
     public bool IsNetworkMode, EditMode, CampaignMode, PreSimActive;
 }
 
-class MarketSimulation
+partial class MarketSimulation
 {
     public bool SimulateCompanies = true;
     public Dictionary<uint, SimulatedCompany> Companies = new Dictionary<uint, SimulatedCompany>();
@@ -72,7 +72,7 @@ partial class Company
     }
 }
 
-class SimulatedCompany : Company
+partial class SimulatedCompany : Company
 {
     public bool CampaignProtected;
     public bool Autonomous = true;

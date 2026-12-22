@@ -15,6 +15,8 @@ namespace QoLInc
         private int lastMonth = -1;
         private Dictionary<uint, string> leaders = new Dictionary<uint, string>();
         private Dictionary<uint, string> notes = new Dictionary<uint, string>();
+        private Dictionary<uint, double> cash = new Dictionary<uint, double>();
+        private Dictionary<uint, int> observed = new Dictionary<uint, int>();
         private Dictionary<uint, int> cooldown = new Dictionary<uint, int>();
 
         // Neither the old simulation toggle nor loading a save grants consent
@@ -25,6 +27,8 @@ namespace QoLInc
             data["IntrigueMonth"] = lastMonth;
             data["IntrigueLeaders"] = new Dictionary<uint, string>(leaders);
             data["IntrigueNotes"] = new Dictionary<uint, string>(notes);
+            data["IntrigueCash"] = new Dictionary<uint, double>(cash);
+            data["IntrigueObserved"] = new Dictionary<uint, int>(observed);
             data["IntrigueCooldown"] = new Dictionary<uint, int>(cooldown);
             data["IntrigueHistory"] = new List<string>(History);
         }
@@ -36,6 +40,8 @@ namespace QoLInc
             lastMonth = data.Get("IntrigueMonth", -1);
             leaders = new Dictionary<uint, string>(data.Get("IntrigueLeaders", new Dictionary<uint, string>()));
             notes = new Dictionary<uint, string>(data.Get("IntrigueNotes", new Dictionary<uint, string>()));
+            cash = new Dictionary<uint, double>(data.Get("IntrigueCash", new Dictionary<uint, double>()));
+            observed = new Dictionary<uint, int>(data.Get("IntrigueObserved", new Dictionary<uint, int>()));
             cooldown = new Dictionary<uint, int>(data.Get("IntrigueCooldown", new Dictionary<uint, int>()));
             History = new List<string>(data.Get("IntrigueHistory", new List<string>()));
         }
@@ -77,6 +83,18 @@ namespace QoLInc
             uint id = actor.Company.ID;
             return leaders.TryGetValue(id, out previous) && previous == actor.Identity && notes.TryGetValue(id, out note)
                 ? note : "";
+        }
+
+        public double CashChange(Executive actor, int month, out int months)
+        {
+            uint id = actor.Company.ID;
+            double previous;
+            int date;
+            months = 0;
+            if (Memory(actor) == "" || !cash.TryGetValue(id, out previous) ||
+                !observed.TryGetValue(id, out date) || date >= month) return 0;
+            months = month - date;
+            return actor.Cash - previous;
         }
 
         public static int Month(SDateTime now) { return now.Year * 12 + now.Month; }
@@ -134,7 +152,13 @@ namespace QoLInc
             foreach (uint id in new List<uint>(cooldown.Keys))
                 if (month >= cooldown[id] || !game.simulation.Companies.ContainsKey(id)) cooldown.Remove(id);
             foreach (uint id in new List<uint>(leaders.Keys))
-                if (!game.simulation.Companies.ContainsKey(id)) { leaders.Remove(id); notes.Remove(id); }
+                if (!game.simulation.Companies.ContainsKey(id))
+                {
+                    leaders.Remove(id);
+                    notes.Remove(id);
+                    cash.Remove(id);
+                    observed.Remove(id);
+                }
             bool failed = false;
             foreach (Decision decision in decisions)
             {
@@ -154,7 +178,8 @@ namespace QoLInc
             if (!Selected.TryGetValue(company, out selected) || selected != actor.Lead || !Eligible(game, company) ||
                 company.LeadDesigner != actor.Lead) return;
             string action = null;
-            if (order.Kind == "hold") action = "Held";
+            if (order.Product != null) action = order.Product.Execute(game.simulation, now, order.Amount);
+            else if (order.Kind == "hold") action = "Held";
             else if (order.Kind == "cut" && actor.SetCut(game, order.Amount))
                 action = "Fee → " + (order.Amount / 10000.0).ToString("P2");
             else if (order.Kind == "buy" && order.Quote.Execute(this, game, actor, order.Amount, now))
@@ -166,9 +191,11 @@ namespace QoLInc
             if (action != null)
             {
                 leaders[company.ID] = actor.Identity;
+                cash[company.ID] = actor.Cash;
+                observed[company.ID] = lastMonth;
                 notes[company.ID] = action + ": " + order.Note;
             }
-            string result = order.Kind == "error" ? "Codex unavailable" : action ?? "Rejected · market changed";
+            string result = order.Kind == "error" ? "Codex unavailable" : action ?? "Rejected · unavailable or changed";
             History.Insert(0, (now.Month + 1).ToString("00") + "/" + now.RealYear + "    " + company.Name + " · " +
                 actor.Lead.FullName + " · " + result + "\n" + order.Note);
             if (History.Count > 64) History.RemoveAt(64);

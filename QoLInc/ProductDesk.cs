@@ -1,0 +1,157 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace QoLInc
+{
+    // IDs are local to a single meeting. A model cannot name a global game
+    // object or substitute another executive's product.
+    internal abstract class ProductOrder
+    {
+        public readonly SimulatedCompany Company;
+        protected readonly SoftwareType Type;
+        protected readonly SoftwareCategory Category;
+        protected readonly SoftwareProduct Product;
+
+        protected ProductOrder(SimulatedCompany company, SoftwareType type, SoftwareCategory category, SoftwareProduct product)
+        {
+            Company = company;
+            Type = type;
+            Category = category;
+            Product = product;
+        }
+
+        public abstract bool Accepts(string kind, uint amount);
+        public abstract string Execute(MarketSimulation market, SDateTime now, uint amount);
+
+        protected bool Owned(MarketSimulation market)
+        {
+            return Portfolio.Owned(Product, Company) && Product.Type == Type && Product.Category == Category &&
+                !Product.Traded && Product.Publishing == null && !Category.Hardware && Type != market.DigitalDistSoft &&
+                market.GetProduct(Product.ID, false, false, false) == Product;
+        }
+    }
+
+    internal class PriceOrder : ProductOrder
+    {
+        private readonly float price, original;
+        public readonly int Minimum, Maximum;
+
+        public PriceOrder(SoftwareProduct product) : base((SimulatedCompany)product.DevCompany, product.Type, product.Category, product)
+        {
+            price = product.Price;
+            original = product.OriginalPrice;
+            // Integer cents on the wire. The original-price envelope prevents
+            // monthly changes from compounding without a bound.
+            if (!(price >= 1 && price <= 1000000 && original >= 1 && original <= 1000000)) return;
+            Minimum = (int)Math.Ceiling(Math.Max(100, Math.Max(price * 80.0, original * 50.0)));
+            Maximum = (int)Math.Floor(Math.Min(price * 120.0, original * 150.0));
+        }
+
+        public bool Available(MarketSimulation market)
+        {
+            return Maximum > Minimum && Owned(market) && !Product.SubscriptionBased &&
+                Product.Price == price && Product.OriginalPrice == original;
+        }
+
+        public override bool Accepts(string kind, uint amount)
+        {
+            return kind == "reprice" && amount >= Minimum && amount <= Maximum && amount / 100f != price;
+        }
+
+        public override string Execute(MarketSimulation market, SDateTime now, uint amount)
+        {
+            if (!Available(market) || !Accepts("reprice", amount) || !Product.ChangePrice(amount / 100f)) return null;
+            return Product.Name + " → " + (amount / 100.0).Currency();
+        }
+    }
+
+    internal class ProductDesk
+    {
+        private readonly List<ProductOrder> orders = new List<ProductOrder>();
+        private readonly Dictionary<SoftwareCategory, List<SoftwareProduct>> markets =
+            new Dictionary<SoftwareCategory, List<SoftwareProduct>>();
+
+        public ProductDesk(MarketSimulation market)
+        {
+            foreach (SoftwareProduct product in market.GetAllProducts(false))
+            {
+                if (product == null || product.Type == null || product.Type == market.DigitalDistSoft || product.Category == null ||
+                    product.Archived || product.IsMock || product.InHouse || product.DevCompany == null) continue;
+                List<SoftwareProduct> releases;
+                if (!markets.TryGetValue(product.Category, out releases))
+                    markets.Add(product.Category, releases = new List<SoftwareProduct>());
+                releases.Add(product);
+            }
+        }
+
+        public ProductOrder Resolve(Decision decision, uint target)
+        {
+            if (target == 0 || target > orders.Count) return null;
+            ProductOrder order = orders[(int)target - 1];
+            return order.Company == decision.Actor.Company && order.Accepts(decision.Kind, decision.Amount) ? order : null;
+        }
+
+        private static string Label(SoftwareType type, SoftwareCategory category)
+        {
+            return Meeting.Encode(type.Name + " / " + category.Name);
+        }
+
+        private static void Project(StringBuilder output, uint id, SimulatedCompany.ProductPrototype project, bool queued)
+        {
+            string date = queued ? "queued" : (project.ReleaseDate.Month + 1).ToString("00") + "/" + project.ReleaseDate.RealYear;
+            Meeting.Row(output, "project", id, Label(project.Type, project.Category), Meeting.Encode(project.Name), Meeting.Encode(date));
+        }
+
+        private void Offer(StringBuilder output, DevelopmentOrder order, string label, string predecessor)
+        {
+            orders.Add(order);
+            Meeting.Row(output, "opportunity", order.Company.ID, orders.Count, label, Meeting.Encode(predecessor));
+        }
+
+        public void Report(StringBuilder output, MarketSimulation market, SimulatedCompany company, SDateTime now)
+        {
+            foreach (SimulatedCompany.ProductPrototype project in company.Releases) Project(output, company.ID, project, false);
+            foreach (SimulatedCompany.ProductPrototype project in company.ProjectQueue) Project(output, company.ID, project, true);
+            foreach (SoftwareType type in market.SoftwareTypes.Values)
+            {
+                if (type == market.DigitalDistSoft || !type.IsUnlocked(now.Year)) continue;
+                foreach (SoftwareCategory category in type.Categories.Values)
+                {
+                    if (category.Hidden || !category.IsUnlocked(now.Year)) continue;
+                    string label = Label(type, category);
+                    bool relevant = company.CompatibleSoftware(type.Name, category.Name);
+                    DevelopmentOrder entry = new DevelopmentOrder(company, type, category, null);
+                    bool canDevelop = relevant && entry.Available(market, now);
+                    if (canDevelop) Offer(output, entry, label, "");
+                    SoftwareProduct leader = null;
+                    long users = 0;
+                    List<SoftwareProduct> products;
+                    if (markets.TryGetValue(category, out products))
+                    {
+                        foreach (SoftwareProduct product in products)
+                        {
+                            users += product.Userbase;
+                            if (leader == null || product.Userbase > leader.Userbase) leader = product;
+                            if (!Portfolio.Owned(product, company)) continue;
+                            relevant = true;
+                            PriceOrder price = new PriceOrder(product);
+                            bool editable = price.Available(market);
+                            if (editable) orders.Add(price);
+                            Meeting.Row(output, "release", company.ID, editable ? orders.Count : 0, label,
+                                Meeting.Encode(product.Name), product.Userbase, Portfolio.Units(product), product.Price,
+                                editable ? price.Minimum : 0, editable ? price.Maximum : 0, product.SubscriptionBased ? 1 : 0);
+                            if (!canDevelop) continue;
+                            DevelopmentOrder sequel = new DevelopmentOrder(company, type, category, product);
+                            if (sequel.Available(market, now)) Offer(output, sequel, label, product.Name);
+                        }
+                    }
+                    if (relevant)
+                        Meeting.Row(output, "market", company.ID, label, company.GetReputation(category), users,
+                            Meeting.Encode(leader == null ? "" : leader.DevCompany.Name), Meeting.Encode(leader == null ? "" : leader.Name),
+                            leader == null ? 0 : leader.Userbase, leader == null ? 0 : leader.Price);
+                }
+            }
+        }
+    }
+}

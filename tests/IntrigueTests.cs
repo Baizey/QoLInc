@@ -1,7 +1,7 @@
 using System;
 using QoLInc;
 
-class IntrigueTests
+partial class IntrigueTests
 {
     readonly GameSettings game = new GameSettings { MyCompany = new Company { ID = 1, Name = "Inc Inc", Player = true } };
     readonly RivalCouncil council = new RivalCouncil();
@@ -248,19 +248,29 @@ class IntrigueTests
         owner.Name = "Ä\n[Active]\towner";
         DistributionPlatform store = test.Store(owner, .15f, .16f);
         Stake(issuer, seller, 1000);
-        test.Start(investor, owner);
+        SimulatedCompany studio = test.Rival(6, 50);
+        SimulatedCompany competitor = test.Rival(7, 40);
+        SoftwareProduct echo = test.Catalog(studio);
+        SoftwareProduct mix = new SoftwareProduct { ID = 11, Name = "Mix", Price = 100, OriginalPrice = 100,
+            DevCompany = competitor, Category = echo.Category, Type = echo.Type };
+        test.game.simulation.Products.Add(mix);
+        test.Start(investor, owner, studio, competitor);
         Console.WriteLine(test.council.Pending.Request);
         test.council.Receive(test.game, Date(0), Console.ReadLine());
         Check(!test.council.Enabled() && investor.Money == 399700000 && store.Cut == .14f &&
-            test.council.History.Count == 2, "Companion round trip failed");
+            test.council.History.Count == 4 && mix.Price == 85 && echo.Price == 100 &&
+            studio.ProjectQueue.Count == 1 && studio.ProjectQueue[0].SequelTo == echo &&
+            studio.Money == 49990000, "Companion round trip failed");
     }
 
     public static void Run()
     {
+        new IntrigueTests().ProductStrategy();
+        new IntrigueTests().ProductProtections();
         new IntrigueTests().Consent();
         new IntrigueTests().Reject();
         new IntrigueTests().Stocks();
         new IntrigueTests().Protections();
-        Console.WriteLine("Passed: Codex opt-in, replay, stale actors, share limits, succession and save isolation.");
+        Console.WriteLine("Passed: executive consent, market entry, sequels, repricing, funding, investments, stale orders and reloads.");
     }
 }
