@@ -1,4 +1,10 @@
 import { open } from "node:fs/promises";
+import { issueText } from "./failures.mjs";
+
+export function quote(value) {
+  if (typeof value !== "string") throw new Error("Invalid journal");
+  return JSON.stringify(value).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, c => `\\u{${c.codePointAt(0).toString(16)}}`);
+}
 
 export const maxEventBytes = 64 * 1024 * 1024;
 
@@ -43,7 +49,8 @@ function report({ name, data }) {
   return { name, data: Object.fromEntries(Object.entries(schema).map(([key, names]) => [key, rows(data[key], names)])) };
 }
 
-function turn({ briefing: b, reports, order, calls }) {
+function turn({ briefing: b, reports, order, calls, issue }) {
+  if (order === null && issue !== undefined) issueText(issue);
   if (calls !== undefined && (!Number.isSafeInteger(calls) || calls < 1)) throw new Error("Invalid call count");
   const briefing = {
     month: b.month, actor: fields(b.actor, "id name lead traits creativity savvy cash fans cut memory"),
@@ -52,7 +59,8 @@ function turn({ briefing: b, reports, order, calls }) {
     projects: rows(b.projects, projects), research: rows(b.research, research),
     holdings: rows(b.holdings, "actorId issuer stake price value"), counts: fields(b.counts, "projects releases opportunities"),
   };
-  return { briefing, calls, reports: reports.map(report), order: fields(order, "kind target amount note strategy checkpoint lessons") };
+  return { briefing, calls, issue: order === null ? issue : undefined, reports: reports.map(report),
+    order: fields(order, "kind target amount note strategy checkpoint lessons") };
 }
 
 function result({ actorId, status, detail, cash }) {

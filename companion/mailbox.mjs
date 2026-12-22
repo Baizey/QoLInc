@@ -3,7 +3,12 @@ import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { convene, request } from "./meeting.mjs";
-import { openJournal, pairReceipt } from "./journal.mjs";
+import { openJournal, pairReceipt, quote } from "./journal.mjs";
+import { issueText } from "./failures.mjs";
+
+export class FailedTurns extends Error {
+  constructor() { super("Executive turn failed. Stopped before the next meeting."); }
+}
 
 // Both the real game and the disposable rehearsal exercise this transport.
 // Only the caller supplies the provider; there is no fallback after login.
@@ -92,7 +97,10 @@ export async function runMailbox({ game, model, rounds, signal, connect, record,
       signal.throwIfAborted();
       if (!result || (await current())?.id !== id) break;
       if (result.failed) {
-        console.error("At least one turn failed. Stopping after this batch.");
+        for (const { actorId, issue } of result.failures) {
+          const actor = snapshot.actors.find(a => a.id === actorId);
+          console.error("#" + actorId + " " + quote(actor.name) + " · " + issueText(issue));
+        }
         rounds = 0;
       }
       if (journal) {
@@ -107,9 +115,13 @@ export async function runMailbox({ game, model, rounds, signal, connect, record,
       if (journal) {
         pairReceipt({ meetingId: id, turns: result.turns }, { meetingId: message?.receiptFor, results: message?.results });
         await journal.receipt(id, message.results);
+        const counts = Object.entries(Object.groupBy(message.results, r => r.status));
+        console.log("Receipt · " + counts.map(([status, rows]) => rows.length + " " + status).join(" · "));
         if (message.last) rounds = 0;
+      } else if (result.failed) {
+        console.error("Other orders may have taken effect. Check Activity for game results.");
       }
-      if (result.failed) throw new Error("Executive turn failed");
+      if (result.failed) throw new FailedTurns();
       if (rounds) await publish(greeting);
     }
   } finally {

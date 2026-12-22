@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { connect, modelIds } from "./provider.mjs";
 import { emergencyCallLimit } from "./executive.mjs";
 import { concurrentExecutives } from "./meeting.mjs";
-import { runMailbox } from "./mailbox.mjs";
+import { FailedTurns, runMailbox } from "./mailbox.mjs";
 
 const { values } = parseArgs({ options: {
   models: { type: "boolean" }, model: { type: "string" }, game: { type: "string" },
@@ -26,7 +26,8 @@ try {
   await runMailbox({ ...values, rounds: Number(values.rounds), signal: stop.signal, connect, source: "game" });
 } catch (error) {
   if (!stop.signal.aborted) {
-    console.error(error.code === "EEXIST" ? "Intrigue.xml is in use or the requested log already exists. See README for recovery." :
+    console.error(error instanceof FailedTurns ? error.message :
+      error.code === "EEXIST" ? "Intrigue.xml is in use or the requested log already exists. See README for recovery." :
       error.code === "ENOENT" ? "Check the game directory, mod installation and log directory." :
       "Companion stopped. Check mod files, login, plan limits and local file permissions.");
     process.exitCode = 1;

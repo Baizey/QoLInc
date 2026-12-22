@@ -1,7 +1,8 @@
 import { constants, open } from "node:fs/promises";
 
-import { maxEventBytes, pairReceipt } from "./journal.mjs";
+import { maxEventBytes, pairReceipt, quote } from "./journal.mjs";
 import { validateRecordedOrder } from "./executive.mjs";
+import { issueText } from "./failures.mjs";
 
 function check(ok) {
   if (!ok) throw new Error("Invalid journal");
@@ -41,11 +42,6 @@ function append(meetings, line) {
   meetings.push({ meetingId, model, source, turns: summary, month });
 }
 
-function quote(value) {
-  check(typeof value === "string");
-  return JSON.stringify(value).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, c => `\\u{${c.codePointAt(0).toString(16)}}`);
-}
-
 // Targets are temporary IDs. Resolve names only in this executive's own reports.
 const actions = {
   hold: [], cut: ["bp"], buy: ["shares", "list_investments"], develop: [null, "research_markets", "opportunities"],
@@ -54,8 +50,8 @@ const actions = {
   research: [null, "inspect_operations", "research"], appoint: [null, "inspect_operations", "candidates"],
 };
 
-function proposal({ briefing, order, reports }) {
-  if (order === null) return "No proposal (executive error)";
+function proposal({ briefing, order, reports, issue }) {
+  if (order === null) return "No proposal (" + (issue === undefined ? "executive error" : issueText(issue)) + ")";
   const { kind, target, amount, note } = order;
   check(typeof kind === "string" && Object.hasOwn(actions, kind));
   validateRecordedOrder(briefing, reports, order);

@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { emergencyCallLimit } from "../companion/executive.mjs";
-import { runMailbox } from "../companion/mailbox.mjs";
+import { FailedTurns, runMailbox } from "../companion/mailbox.mjs";
 
 // Only the Pi transport is scripted. Read real tool results, including the
 // meeting-local IDs; the companion and council still validate every order.
@@ -233,7 +233,8 @@ try {
   }
 } catch (error) {
   if (!process.exitCode) {
-    console.error(error.code === "EEXIST" ? "Recording already exists; choose a new path." :
+    console.error(error instanceof FailedTurns ? error.message :
+      error.code === "EEXIST" ? "Recording already exists; choose a new path." :
       live ? "Live rehearsal stopped. Check model access, login and file permissions." : error.cause?.message ?? error.message);
     process.exitCode = 1;
   }

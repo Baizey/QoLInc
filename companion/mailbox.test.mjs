@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import test from "node:test";
-import { runMailbox } from "./mailbox.mjs";
+import { FailedTurns, runMailbox } from "./mailbox.mjs";
+import { review } from "./replay.mjs";
 import { convene, request } from "./meeting.mjs";
 
 const b64 = s => Buffer.from(s).toString("base64");
@@ -104,13 +105,26 @@ test(label + " leaves only the proposal, never a false confirmation", async t =>
 
 test("failed turns retain the receipt and fail the run without another meeting", async t => {
   const { options, wait, send } = await fixture(t);
-  const worker = runMailbox({ ...options, rounds: 2, connect: async () => async () => { throw new Error("secret"); } });
+  const output = [];
+  t.mock.method(console, "error", message => output.push(message));
+  t.mock.method(console, "log", message => output.push(message));
+  const worker = runMailbox({ ...options, rounds: 2, connect: async () => async ({ messages }) => {
+    if (JSON.parse(messages[0].content).actor.id === 2) throw new Error("secret");
+    return answer("hold", hold);
+  } });
   const key = await wait("record");
-  await send([key, id, briefing].join(":"));
+  const data = Buffer.from(briefing, "base64").toString();
+  const second = data.slice(data.indexOf("actor")).replace("actor\t2", "actor\t3");
+  await send([key, id, b64(data + second)].join(":"));
   await wait(id + ":last:");
-  await send([key, id, "receipt", "last", b64("2\terror\t" + b64("Unavailable") + "\t42\n")].join(":"));
-  await assert.rejects(worker, /Executive turn failed/);
+  const rows = "2\terror\t" + b64("Unavailable") + "\t42\n3\theld\t" + b64("Held") + "\t60\n";
+  await send([key, id, "receipt", "last", b64(rows)].join(":"));
+  await assert.rejects(worker, FailedTurns);
+  assert(output.includes('#2 "Firm" · Provider request failed'));
+  assert(output.includes("Receipt · 1 error · 1 held"));
+  assert.doesNotMatch(output.join(""), /secret/);
   const log = await readFile(options.record, "utf8");
   assert(!log.includes("secret"));
+  assert.match(review(log), /No proposal .Provider request failed/);
   assert.equal(JSON.parse(log.trim().split("\n")[1]).results[0].status, "error");
 });
