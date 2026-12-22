@@ -13,14 +13,13 @@ namespace QoLInc
             public readonly string Name;
             public readonly int Weight;
             public readonly Func<ReleaseRow, string> Format;
-            public readonly Func<SoftwareProduct, double> Sort;
-            public bool ProductsOnly;
+            public readonly Func<SoftwareProduct, double?> Sort;
             public Button Header;
             public Button Option;
             public float X;
             public float Width;
 
-            public Column(string title, int weight, Func<ReleaseRow, string> format, Func<SoftwareProduct, double> sort)
+            public Column(string title, int weight, Func<ReleaseRow, string> format, Func<SoftwareProduct, double?> sort)
             {
                 Name = title;
                 Weight = weight;
@@ -66,13 +65,13 @@ namespace QoLInc
             Column users = new Column("Users", 94, r => r.Product.Userbase.ToString("N0"), p => p.Userbase);
             patch = new Column("Auto patch", 80, null, null);
             columns = new Column[] {
-                new Column("Review", 71, r => Score(r.Product), p => Reviewed(p) ? p.ReviewScore : -1) { ProductsOnly = true },
+                new Column("Review", 71, Score, book.ReviewOrReach),
                 users,
                 trend,
-                new Column("Share", 68, r => r.Share.ToString("P1"), book.Share),
-                new Column("Price", 75, r => r.Product.Price.Currency(), p => p.Price) { ProductsOnly = true },
-                new Column("Past day", 101, r => r.Rival ? "" : r.Product.GetLastDayIncome(false).Currency(),
-                    p => p.GetLastDayIncome(false)) { ProductsOnly = true },
+                new Column("Share", 68, r => r.Share.ToString("P1"), p => book.Share(p)),
+                new Column("Price", 75, r => r.Platform == null ? r.Product.Price.Currency() : "",
+                    p => book.IsPlatform(p) ? (double?)null : p.Price),
+                new Column("Past day", 101, PastDay, book.PastDay),
                 new Column("Bugs", 55, r => r.Rival ? "" : r.Product.FixableBugs.ToString(), p => p.FixableBugs),
                 patch
             };
@@ -101,14 +100,19 @@ namespace QoLInc
             scroll.verticalScrollbar = bar;
         }
 
-        internal static bool Reviewed(SoftwareProduct p)
+        private string Score(ReleaseRow row)
         {
-            return p.PositiveReviews != 0 || p.NegativeReviews != 0;
+            double? score = book.ReviewOrReach(row.Product);
+            string label = row.Platform == null ? "" : "Reach\n";
+            return label + (score.HasValue ? score.Value.ToString("P1") : "–");
         }
 
-        private static string Score(SoftwareProduct p)
+        private string PastDay(ReleaseRow row)
         {
-            return Reviewed(p) ? p.ReviewScore.ToString("P1") : "–";
+            if (row.Rival) return "";
+            double? amount = book.PastDay(row.Product);
+            string label = row.Platform == null ? "" : "Net fees\n";
+            return label + (amount.HasValue ? amount.Value.Currency() : "–");
         }
 
         private void BuildColumn(int index)
@@ -143,9 +147,11 @@ namespace QoLInc
             else
             {
                 Column col = columns[sortIndex];
-                if (col.ProductsOnly && (book.IsPlatform(a) || book.IsPlatform(b)))
-                    return book.IsPlatform(a).CompareTo(book.IsPlatform(b));
-                order = col.Sort(a).CompareTo(col.Sort(b));
+                double? left = col.Sort(a);
+                double? right = col.Sort(b);
+                if (left.HasValue != right.HasValue)
+                    return left.HasValue ? -1 : 1;
+                order = Nullable.Compare(left, right);
             }
             return descending ? -order : order;
         }
@@ -312,7 +318,7 @@ namespace QoLInc
                     Column col = table.columns[i];
                     if (col.Format == null)
                         continue;
-                    bool visible = col.Width > 0 && (!col.ProductsOnly || row.Platform == null);
+                    bool visible = col.Width > 0;
                     values[i].gameObject.SetActive(visible);
                     if (visible)
                     {

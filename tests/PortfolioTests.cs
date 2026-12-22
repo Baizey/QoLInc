@@ -10,7 +10,7 @@ class PortfolioTests
     readonly List<SoftwareProduct> market = new List<SoftwareProduct>();
     readonly List<DistributionPlatform> stores = new List<DistributionPlatform>();
 
-    void Refresh() { book.Refresh(market, me, stores); }
+    void Refresh() { book.Refresh(market, me, stores, 1000, null); }
 
     SoftwareProduct Add(string name, SoftwareCategory category, int users, Company company)
     {
@@ -138,6 +138,93 @@ class PortfolioTests
         Check(book.Selected == null, "Retained removed platform");
     }
 
+    void StoreFigures()
+    {
+        SoftwareProduct app = Add("Editor", new SoftwareCategory(), 12, me);
+        app.Income = 67;
+        SoftwareProduct own = new SoftwareProduct { ID = 9, Name = "Mall", Userbase = 32, Income = -999 };
+        SoftwareProduct rival = new SoftwareProduct { ID = 10, Name = "Other", Userbase = 44 };
+        me.Distribution = new DistributionPlatform { Owner = me, Software = own, MarketShare = .25f, ActualUsers = 575 };
+        stores.Add(me.Distribution);
+        stores.Add(new DistributionPlatform { Owner = other, Software = rival, ActualUsers = 700 });
+        book.Refresh(market, me, stores, 1000, -250);
+        Check(book.ReviewOrReach(own) == .575 && book.ReviewOrReach(rival) == .7 && book.Share(own) == .25,
+            "Store reach must use platform consumers, not active users, sales share or combined reach");
+        Check(book.PastDay(app) == 67 && book.PastDay(own) == -250 && !book.PastDay(rival).HasValue,
+            "Leaked store finances or used the platform software's income");
+        Check(!book.ReviewOrReach(app).HasValue, "Unreviewed app was scored");
+        app.PositiveReviews = 3;
+        app.NegativeReviews = 1;
+        app.ReviewScore = .75f;
+        Check(book.ReviewOrReach(app) == .75, "Normal review replaced by reach");
+        book.Refresh(market, me, stores, 0, null);
+        Check(!book.ReviewOrReach(own).HasValue && !book.PastDay(own).HasValue, "Missing data should not be zero");
+        book.Refresh(market, me, stores, 500, 0);
+        Check(book.ReviewOrReach(own) == 1 && book.PastDay(own) == 0, "Reach cap or genuine zero income lost");
+    }
+
+    static void CloseDay(StoreAccounts accounts, GameSettings game, int today)
+    {
+        SDateTime.Clock = today * 1440;
+        accounts.CloseDay(game);
+    }
+
+    void StoreBills()
+    {
+        int clock = SDateTime.Clock;
+        GameSettings game = new GameSettings { MyCompany = me };
+        me.Distribution = new DistributionPlatform { Owner = me };
+        StoreAccounts accounts = new StoreAccounts();
+        Dictionary<string, float> fees = new Dictionary<string, float>();
+        Dictionary<string, float> deals = new Dictionary<string, float>();
+        game.BillsNext.Add(Company.TransactionCategory.Distribution, fees);
+        game.BillsNext.Add(Company.TransactionCategory.Deals, deals);
+        fees.Add("Digital store cut", -700);
+        fees.Add("Physical store cut", -900);
+        deals.Add("Unrelated", 2000);
+        Check(new StoreStatement(game.BillsNext).Net == 0, "Unrelated transactions counted");
+        fees.Add("Digital store", 200);
+        CloseDay(accounts, game, 2);
+        Check(!accounts.PastDay(game).HasValue, "Mid-month load fabricated a daily amount");
+        fees["Digital store"] = 250;
+        deals.Add("ExclusivityDeal", -300);
+        CloseDay(accounts, game, 3);
+        Check(accounts.PastDay(game) == -250, "Past day didn't subtract exclusivity purchases");
+        fees["Digital store"] = 290;
+        CloseDay(accounts, game, 4);
+        game.BillsCurrent = game.BillsNext;
+        game.BillsNext = new Dictionary<Company.TransactionCategory, Dictionary<string, float>>();
+        Check(accounts.PastDay(game) == 40 && new StoreStatement(game.BillsCurrent).Net == -10,
+            "Daily or monthly total lost at rollover");
+        CloseDay(accounts, game, 5);
+        Check(accounts.PastDay(game) == 0, "First day carried a prior month balance");
+        me.Distribution = new DistributionPlatform { Owner = me };
+        Check(!accounts.PastDay(game).HasValue, "Replaced store inherited old daily amount");
+        CloseDay(accounts, game, 6);
+        Check(!accounts.PastDay(game).HasValue, "Delta computed across stores");
+        CloseDay(accounts, game, 8);
+        Check(!accounts.PastDay(game).HasValue, "Skipped day produced a multi-day delta");
+        accounts = new StoreAccounts();
+        game.BillsNext.Add(Company.TransactionCategory.Distribution, fees);
+        CloseDay(accounts, game, 9);
+        Check(accounts.PastDay(game) == 290, "First completed day lacks a zero baseline after load");
+        GameSettings.DaysPerMonth = 1;
+        Check(new StoreAccounts().PastDay(game) == -10, "One-day months can use the completed bill on load");
+        me.Distribution = new DistributionPlatform { Owner = me };
+        Check(!accounts.PastDay(game).HasValue, "One-day replacement inherited prior fees");
+        me.Distribution.Founded = SDateTime.Now();
+        Check(!new StoreAccounts().PastDay(game).HasValue, "Newly founded store inherited prior fees on load");
+        GameSettings.DaysPerMonth = 4;
+        fees["Digital store"] = 320;
+        CloseDay(accounts, game, 10);
+        fees["Digital store"] = 330;
+        CloseDay(accounts, game, 11);
+        Check(accounts.PastDay(game) == 10, "Replacement didn't accumulate its own daily fees");
+        SDateTime.Clock += 1440;
+        Check(!accounts.PastDay(game).HasValue, "Stale daily net survived a skipped day");
+        SDateTime.Clock = clock;
+    }
+
     void History()
     {
         SoftwareProduct product = Add("New", new SoftwareCategory { Name = "Tools" }, 0, me);
@@ -169,7 +256,9 @@ class PortfolioTests
         new PortfolioTests().Markets();
         new PortfolioTests().RivalLimit();
         new PortfolioTests().Distribution();
+        new PortfolioTests().StoreFigures();
+        new PortfolioTests().StoreBills();
         new PortfolioTests().History();
-        Console.WriteLine("Passed: portfolio comparisons, distribution platforms, filtering, sorting, market share, selection, transfers and sales history.");
+        Console.WriteLine("Passed: portfolio comparisons, store reach and net fees, filtering, sorting, market share, selection, transfers and sales history.");
     }
 }

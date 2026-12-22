@@ -7,17 +7,20 @@ namespace QoLInc
         private PatchQueue queue = new PatchQueue();
         private PatchColumn column;
         private ProductManager manager;
+        internal StoreAccounts Stores = new StoreAccounts();
 
         public override void OnActivate()
         {
             GameSettings.OnQuit += Quit;
             TimeOfDay.OnHourPassed += HourPassed;
+            TimeOfDay.OnDayPassed += DayPassed;
         }
 
         public override void OnDeactivate()
         {
             GameSettings.OnQuit -= Quit;
             TimeOfDay.OnHourPassed -= HourPassed;
+            TimeOfDay.OnDayPassed -= DayPassed;
             Quit(null, null);
         }
 
@@ -30,6 +33,7 @@ namespace QoLInc
                 column.Detach();
             column = null;
             queue = new PatchQueue();
+            Stores = new StoreAccounts();
         }
 
         public override void Serialize(WriteDictionary data, GameReader.LoadMode mode)
@@ -41,7 +45,16 @@ namespace QoLInc
         public override void Deserialize(WriteDictionary data, GameReader.LoadMode mode)
         {
             if (mode == GameReader.LoadMode.Full)
+            {
+                Stores = new StoreAccounts();
                 queue.Load(data);
+            }
+        }
+
+        private void DayPassed(object sender, EventArgs args)
+        {
+            if (QoLMeta.Playing())
+                Stores.CloseDay(GameSettings.Instance);
         }
 
         private void HourPassed(object sender, EventArgs args)

@@ -102,7 +102,8 @@ namespace QoLInc
             refreshAt = Time.unscaledTime + 2f;
             GameSettings game = GameSettings.Instance;
             patches.Refresh(game.MyCompany);
-            book.Refresh(game.simulation.GetAllProducts(false), game.MyCompany, game.simulation.DistributionPlatforms);
+            book.Refresh(game.simulation.GetAllProducts(false), game.MyCompany, game.simulation.DistributionPlatforms,
+                MarketSimulation.Population, mod.Stores.PastDay(game));
             Layout();
         }
 
@@ -168,24 +169,33 @@ namespace QoLInc
                 gap + "Founded  " + platform.Founded;
         }
 
+        private static string StoreIncome(bool wide, string gap)
+        {
+            GameSettings game = GameSettings.Instance;
+            StoreStatement month = new StoreStatement(game.BillsNext);
+            StoreStatement last = new StoreStatement(game.BillsCurrent);
+            string prior = "Last month  " + last.Net.Currency();
+            if (!wide) return "Company net fees this month  " + month.Net.Currency() + gap + prior;
+            return "\nCompany store fees this month\nCommissions  " + month.Commissions.Currency() + "\nExclusivity  " +
+                month.Exclusives.Currency() + "\nNet fees  " + month.Net.Currency() + "\n" + prior + "\n";
+        }
+
         private string Summary(ReleaseRow row, bool wide)
         {
             SoftwareProduct p = row.Product;
             string gap = wide ? "\n" : "     ";
-            if (row.Platform != null && row.Rival)
-            {
-                DistributionPlatform ownStore = GameSettings.Instance.MyCompany.Distribution;
-                string delta = ownStore == null ? "" : gap + ((row.Share - ownStore.MarketShare) * 100).ToString("+0.0;-0.0;0") + " pts share";
-                return row.Platform.Owner.Name + gap + StoreSummary(row.Platform, gap) + "\n" +
-                    (p.Userbase - (long)row.Owner.Userbase).ToString("+#,0;-#,0;0") + " users" + delta;
-            }
             if (row.Rival)
             {
                 SoftwareProduct own = row.Owner;
-                string review = PortfolioTable.Reviewed(p) && PortfolioTable.Reviewed(own) ?
-                    ((p.ReviewScore - own.ReviewScore) * 100).ToString("+0.0;-0.0;0") + " pts review" : "No review comparison";
-                return p.DevCompany.Name + "\n" + (wide ? "\n" : "") +
-                    (p.Userbase - (long)own.Userbase).ToString("+#,0;-#,0;0") + " users" + gap + review + gap +
+                string users = (p.Userbase - (long)own.Userbase).ToString("+#,0;-#,0;0") + " users";
+                double? difference = book.ReviewOrReach(p) - book.ReviewOrReach(own);
+                string metric = row.Platform == null ? "review" : "reach";
+                string comparison = difference.HasValue ? (difference.Value * 100).ToString("+0.0;-0.0;0") +
+                    " pts " + metric : "No " + metric + " comparison";
+                if (row.Platform != null)
+                    return row.Platform.Owner.Name + gap + StoreSummary(row.Platform, gap) + "\n" + users + gap +
+                        comparison + gap + ((row.Share - book.Share(own)) * 100).ToString("+0.0;-0.0;0") + " pts share";
+                return p.DevCompany.Name + "\n" + (wide ? "\n" : "") + users + gap + comparison + gap +
                     (p.Price == own.Price ? "Same price" : Math.Abs(p.Price - own.Price).Currency() +
                     (p.Price > own.Price ? " more" : " less"));
             }
@@ -198,7 +208,7 @@ namespace QoLInc
                 status += gap + (patch.Paused ? "Update paused" : "Update in progress") +
                     (patch.FixBugs ? ": " + (int)patch.FixedBugs + " fixed" : "");
             if (row.Platform != null)
-                return StoreSummary(row.Platform, gap) + "\n" + status;
+                return StoreSummary(row.Platform, gap) + gap + StoreIncome(wide, gap) + "\n" + status;
             string sales = "Profit  " + (p.Sum - p.Loss).Currency() + gap + "Units sold  " + Portfolio.Units(p).ToString("N0") +
                 gap + "Digital units  " + Portfolio.DigitalUnits(p).ToString("N0") + gap + "Refunds  " + p.RefundSum.ToString("N0");
             if (!wide)
