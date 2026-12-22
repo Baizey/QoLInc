@@ -12,10 +12,12 @@ struct SDateTime
     public int Minute { get { return minutes % 60; } }
     public int Hour { get { return minutes / 60 % 24; } }
     public int Day { get { return minutes / 1440; } }
-    public int Month { get { return 0; } }
-    public int Year { get { return 0; } }
+    public int Month, Year;
+    public int RealYear { get { return Year + 1900; } }
     public SDateTime(int minute, int hour, int day, int month, int year)
     {
+        Month = month;
+        Year = year;
         minutes = day * 1440 + hour * 60 + minute;
     }
     public static int Clock = 10 * 60;
@@ -24,7 +26,7 @@ struct SDateTime
     public static SDateTime FromInt(int time) { return new SDateTime { minutes = time }; }
 }
 
-class DistributionPlatform
+partial class DistributionPlatform
 {
     public Company Owner;
     public SoftwareProduct Software;
@@ -33,7 +35,7 @@ class DistributionPlatform
     public SDateTime Founded;
 }
 
-class GameSettings
+partial class GameSettings
 {
     public static int DaysPerMonth = 4;
     public Company MyCompany;
@@ -41,7 +43,7 @@ class GameSettings
     public Dictionary<Company.TransactionCategory, Dictionary<string, float>> BillsCurrent = new Dictionary<Company.TransactionCategory, Dictionary<string, float>>();
 }
 
-class Company
+partial class Company
 {
     public enum TransactionCategory { Distribution, Deals }
     public DistributionPlatform Distribution;
@@ -87,7 +89,7 @@ class Team
 }
 
 class AI { public enum AIType { Employee, Robot, Cleaning, IT, Cook, Courier, Receptionist, Janitor, Security } }
-class Employee { public bool Dismissed = false; }
+partial class Employee { public bool Dismissed = false; }
 class Actor
 {
     public enum HomeState { Default, Sick, Vacation }

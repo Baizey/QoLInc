@@ -4,13 +4,12 @@ using UnityEngine.UI;
 
 namespace QoLInc
 {
-    internal class ManagerWindow
+    internal class ManagerWindow : MarketWindow
     {
         private const float Side = 254;
         private readonly AutoPatches mod;
         private readonly PatchQueue patches;
         private readonly Portfolio book = new Portfolio();
-        private GUIWindow window;
         private RectTransform panel;
         private PortfolioTable table;
         private Button expand;
@@ -31,19 +30,7 @@ namespace QoLInc
             this.patches = patches;
         }
 
-        public bool Visible()
-        {
-            return window != null && window.Shown;
-        }
-
-        public void Close()
-        {
-            if (window != null)
-                window.Close();
-            window = null;
-        }
-
-        public void Open()
+        public override void Open()
         {
             window = WindowManager.SpawnWindow();
             window.StartHidden = false;
@@ -85,7 +72,7 @@ namespace QoLInc
             Refresh();
         }
 
-        public void Update()
+        public override void Update()
         {
             if (window.IsCollapsed)
                 return;

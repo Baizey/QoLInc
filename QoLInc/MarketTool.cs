@@ -5,21 +5,38 @@ using UnityEngine.UI;
 
 namespace QoLInc
 {
-    // The launcher shares the native Market menu, not either ProductWindow's
-    // list, selection, lifetime or filters.
-    internal class ProductManager
+    internal abstract class MarketWindow
     {
-        private const string Title = "Product Manager";
-        private readonly AutoPatches mod;
-        private readonly PatchQueue patches;
+        protected GUIWindow window;
+        public abstract void Open();
+        public abstract void Update();
+
+        public bool Visible()
+        {
+            return window != null && window.Shown;
+        }
+
+        public void Close()
+        {
+            if (window != null) window.Close();
+            window = null;
+        }
+    }
+
+    internal class MarketTool
+    {
+        private readonly string title;
+        private readonly string description;
+        private readonly Func<MarketWindow> create;
         private HUD hud;
         private MainBottomButton launcher;
-        private ManagerWindow manager;
+        private MarketWindow manager;
 
-        public ProductManager(AutoPatches mod, PatchQueue patches)
+        public MarketTool(string title, string description, Func<MarketWindow> create)
         {
-            this.mod = mod;
-            this.patches = patches;
+            this.title = title;
+            this.description = description;
+            this.create = create;
         }
 
         public void Update(HUD current)
@@ -68,10 +85,10 @@ namespace QoLInc
             if (panel == null)
             {
                 // Don't create an extra bottom panel on an unfamiliar HUD.
-                hud.SearchPanel.AddSearchItem(this, Title, Toggle, icon, false, false);
+                hud.SearchPanel.AddSearchItem(this, title, Toggle, icon, false, false);
                 return;
             }
-            launcher = hud.AddBottomButton(panel, Title, "Compare releases and manage updates.", icon);
+            launcher = hud.AddBottomButton(panel, title, description, icon);
             launcher.Button.onClick.AddListener(Toggle);
             GUIToolTipper tip = launcher.GetComponent<GUIToolTipper>();
             tip.Localize = false;
@@ -88,7 +105,7 @@ namespace QoLInc
                 manager.Close();
                 return;
             }
-            manager = new ManagerWindow(mod, patches);
+            manager = create();
             manager.Open();
         }
 
