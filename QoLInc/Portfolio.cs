@@ -9,15 +9,17 @@ namespace QoLInc
     {
         public readonly SoftwareProduct Owner;
         public readonly SoftwareProduct Product;
+        public readonly DistributionPlatform Platform;
         public readonly double Share;
         public readonly bool Expanded;
         public readonly bool CanExpand;
 
-        public ReleaseRow(SoftwareProduct owner, SoftwareProduct product, double share,
+        public ReleaseRow(SoftwareProduct owner, SoftwareProduct product, DistributionPlatform platform, double share,
             bool expanded, bool canExpand)
         {
             Owner = owner;
             Product = product;
+            Platform = platform;
             Share = share;
             Expanded = expanded;
             CanExpand = canExpand;
@@ -25,9 +27,16 @@ namespace QoLInc
 
         public bool Rival { get { return Owner != Product; } }
 
+        public bool CanManage(Company player)
+        {
+            if (Rival) return false;
+            if (Platform == null) return Portfolio.Owned(Product, player);
+            return player.Distribution == Platform && Platform.Owner == player && Platform.Software == Product;
+        }
+
         public bool SameTarget(ReleaseRow other)
         {
-            return other != null && Owner == other.Owner && Product == other.Product;
+            return other != null && Owner == other.Owner && Product == other.Product && Platform == other.Platform;
         }
     }
 
@@ -41,6 +50,9 @@ namespace QoLInc
         }
 
         private readonly Dictionary<SoftwareCategory, Market> markets = new Dictionary<SoftwareCategory, Market>();
+        private readonly Dictionary<SoftwareProduct, DistributionPlatform> platforms =
+            new Dictionary<SoftwareProduct, DistributionPlatform>();
+        private Market stores;
         private readonly List<SoftwareProduct> releases = new List<SoftwareProduct>();
         private readonly HashSet<SoftwareProduct> expanded = new HashSet<SoftwareProduct>();
         public readonly List<ReleaseRow> Rows = new List<ReleaseRow>();
@@ -56,14 +68,28 @@ namespace QoLInc
                 !product.IsMock && !product.Archived && !product.InHouse;
         }
 
-        public void Refresh(IEnumerable<SoftwareProduct> products, Company player)
+        public void Refresh(IEnumerable<SoftwareProduct> products, Company player, IEnumerable<DistributionPlatform> distribution)
         {
             markets.Clear();
             releases.Clear();
+            platforms.Clear();
+            // Stores have their own registry, including the player's store before opening.
+            stores = new Market();
+            foreach (DistributionPlatform platform in distribution)
+            {
+                if (platform == null || platform.Software == null || platform.Owner == null ||
+                    platforms.ContainsKey(platform.Software))
+                    continue;
+                platforms.Add(platform.Software, platform);
+                if (platform.Owner != player)
+                    stores.Rivals.Add(platform.Software);
+                else if (platform == player.Distribution)
+                    releases.Add(platform.Software);
+            }
             foreach (SoftwareProduct product in products)
             {
                 if (product == null || product.IsMock || product.Archived || product.InHouse ||
-                    product.DevCompany == null || product.Category == null)
+                    product.DevCompany == null || product.Category == null || platforms.ContainsKey(product))
                     continue;
                 Market market;
                 if (!markets.TryGetValue(product.Category, out market))
@@ -84,8 +110,23 @@ namespace QoLInc
 
         public double Share(SoftwareProduct product)
         {
+            DistributionPlatform platform;
+            if (platforms.TryGetValue(product, out platform))
+                return platform.MarketShare;
             long total = markets[product.Category].Users;
             return total > 0 ? (double)product.Userbase / total : 0;
+        }
+
+        public bool IsPlatform(SoftwareProduct product)
+        {
+            return platforms.ContainsKey(product);
+        }
+
+        private ReleaseRow Row(SoftwareProduct owner, SoftwareProduct product, bool show, bool canExpand)
+        {
+            DistributionPlatform platform;
+            platforms.TryGetValue(product, out platform);
+            return new ReleaseRow(owner, product, platform, Share(product), show, canExpand);
         }
 
         private static int ByUsers(SoftwareProduct left, SoftwareProduct right)
@@ -115,11 +156,12 @@ namespace QoLInc
             Selected = null;
             foreach (SoftwareProduct owner in releases)
             {
-                Market market = markets[owner.Category];
-                bool filterRivals = Query.Length > 0 && !Matches(owner.Name) && !Matches(owner.Category.GetPrettyName());
+                Market market = IsPlatform(owner) ? stores : markets[owner.Category];
+                bool filterRivals = Query.Length > 0 && !Matches(owner.Name) &&
+                    !Matches(market == stores ? "Digital distribution" : owner.Category.GetPrettyName());
                 bool show = filterRivals || expanded.Contains(owner);
                 int first = Rows.Count;
-                ReleaseRow parent = new ReleaseRow(owner, owner, Share(owner), show,
+                ReleaseRow parent = Row(owner, owner, show,
                     !filterRivals && market.Rivals.Count > 0);
                 Rows.Add(parent);
                 if (show)
@@ -134,8 +176,9 @@ namespace QoLInc
                         market.Visible.Sort(Compare);
                     }
                     foreach (SoftwareProduct rival in market.Visible)
-                        if (!filterRivals || Matches(rival.Name) || Matches(rival.DevCompany.Name))
-                            Rows.Add(new ReleaseRow(owner, rival, Share(rival), false, false));
+                        if (!filterRivals || Matches(rival.Name) ||
+                            Matches((market == stores ? platforms[rival].Owner : rival.DevCompany).Name))
+                            Rows.Add(Row(owner, rival, false, false));
                 }
                 if (filterRivals && Rows.Count == first + 1)
                 {
@@ -176,8 +219,18 @@ namespace QoLInc
             Rebuild();
         }
 
-        // The game records unit sales, not historical user counts. Align the
-        // two channels at the latest sample and leave missing months empty.
+        public static uint Units(SoftwareProduct product)
+        {
+            return product.SubscriptionBased ? product.SubscriptionSum : product.UnitSum;
+        }
+
+        public static long DigitalUnits(SoftwareProduct product)
+        {
+            return Math.Max(0L, (long)Units(product) - product.GetTotalPhysicalSales());
+        }
+
+        // For subscriptions, the game records all new sales in the online series
+        // and subscriber counts in the other series. Don't count those as sales.
         public static void Sales(SoftwareProduct product, long[] samples)
         {
             List<int> digital = product.GetUnitSales(true);
@@ -186,7 +239,7 @@ namespace QoLInc
             {
                 int offset = samples.Length - i;
                 samples[i] = digital.Count >= offset ? digital[digital.Count - offset] : 0;
-                if (physical.Count >= offset)
+                if (!product.SubscriptionBased && physical.Count >= offset)
                     samples[i] += physical[physical.Count - offset];
             }
         }

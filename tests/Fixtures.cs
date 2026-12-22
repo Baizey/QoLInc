@@ -24,8 +24,16 @@ struct SDateTime
     public static SDateTime FromInt(int time) { return new SDateTime { minutes = time }; }
 }
 
+class DistributionPlatform
+{
+    public Company Owner;
+    public SoftwareProduct Software;
+    public float MarketShare;
+}
+
 class Company
 {
+    public DistributionPlatform Distribution;
     public string Name;
     public HashSet<WorkItem> WorkItems = new HashSet<WorkItem>();
     public void AddWorkItem(WorkItem item) { WorkItems.Add(item); }
@@ -45,6 +53,9 @@ class SoftwareProduct
     public SoftwareCategory Category;
     public bool Archived, PlayerArchived, IsMock, InHouse;
     public int FixableBugs, Userbase;
+    public bool SubscriptionBased;
+    public uint UnitSum, SubscriptionSum, TotalPhysical;
+    public uint GetTotalPhysicalSales() { return TotalPhysical; }
     public List<int> Digital = new List<int>();
     public List<int> Physical = new List<int>();
     public List<int> GetUnitSales(bool online) { return online ? Digital : Physical; }
