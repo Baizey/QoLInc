@@ -17,6 +17,13 @@ const snapshot = {
   quotes: [quote, { ...quote, id: 45, buyer: 9, issuer: "Private rival quote" }],
 };
 const note = "Give Reed a chance. Review our stake next month.";
+const release = { actorId: actor.id, id: 11, price: 19.99, minimum: 1600, maximum: 2398, subscription: false };
+const opportunity = { actorId: actor.id, id: 12, category: "Audio Tool / Default", predecessor: "Echo" };
+const products = {
+  ...snapshot,
+  releases: [release, { ...release, id: 0 }, { ...release, actorId: 9, id: 13 }],
+  opportunities: [opportunity, { ...opportunity, actorId: 9, id: 14 }],
+};
 
 function call(name, args = {}, id = name) {
   return { type: "toolCall", id, name, arguments: args };
@@ -58,7 +65,9 @@ test("isolates the actor, gives Pi both requested reports and accepts the model'
       assert.deepEqual(parameters.required, Object.keys(parameters.properties));
     }
     assert.equal(user.role, "user");
-    assert.deepEqual(JSON.parse(user.content), { month: snapshot.month, actor });
+    assert.deepEqual(JSON.parse(user.content), {
+      month: snapshot.month, actor, financial: null, counts: { projects: 0, releases: 0, opportunities: 0 },
+    });
     assert.doesNotMatch(JSON.stringify(context), /Private rival/);
     if (++turns === 1) {
       assert.equal(messages.length, 2);
@@ -113,6 +122,77 @@ test("buy requires a unique quote for this buyer and a valid integer share count
   for (const target of [45, 99, 44.1, "44", null]) await assert.rejects(once(buy(target, 1)), /target|quote/);
   for (const amount of [0, -1, 0.5, 26, "1", true, NaN, Infinity]) await assert.rejects(once(buy(44, amount)), /amount|share/);
   await assert.rejects(decide({ ...snapshot, quotes: [quote, quote] }, actor, async () => reply(buy(44, 1))), /quote/);
+});
+
+test("a product action unlocks only after its own report, even across three responses", async () => {
+  let turns = 0;
+  const result = await decide(products, actor, async context => {
+    const [system] = normalizeContext(context).messages;
+    const tools = system.toolsAdded.map(tool => tool.name);
+    assert.ok(tools.includes("inspect_portfolio") && tools.includes("research_markets"));
+    assert.equal(tools.includes("develop"), turns >= 1);
+    assert.equal(tools.includes("reprice"), turns >= 2);
+    if (++turns === 1) return reply(call("research_markets"));
+    if (turns === 2) return reply(call("inspect_portfolio"));
+    return reply(call("develop", { target: opportunity.id, note }));
+  });
+  assert.deepEqual(result, { kind: "develop", target: opportunity.id, amount: 0, note });
+  for (const [action, wrong, right] of [
+    [call("develop", { target: opportunity.id, note }), "inspect_portfolio", "research_markets"],
+    [call("reprice", { target: release.id, amount: 1900, note }), "research_markets", "inspect_portfolio"],
+  ]) {
+    for (const replies of [[reply(action)], [reply(call(wrong)), reply(action)], [reply(call(right), action)]]) {
+      await assert.rejects(decide(products, actor, async () => replies.shift()), /Unavailable|alone/);
+    }
+  }
+});
+
+function afterReports(action, data = products) {
+  const turns = [reply(call("research_markets"), call("inspect_portfolio")), reply(action)];
+  return decide(data, actor, async () => turns.shift());
+}
+
+test("product IDs must identify exactly one eligible own record of the chosen kind", async () => {
+  const develop = target => call("develop", { target, note });
+  const reprice = target => call("reprice", { target, amount: 1900, note });
+  for (const action of [develop, reprice]) {
+    for (const id of [0, -1, 13, 14, 99, 11.5, "11", null]) await assert.rejects(afterReports(action(id)), /target/);
+  }
+  await assert.rejects(afterReports(develop(release.id)), /target/);
+  await assert.rejects(afterReports(reprice(opportunity.id)), /target/);
+  await assert.rejects(afterReports(develop(12), { ...products, opportunities: [opportunity, opportunity] }), /target/);
+  await assert.rejects(afterReports(reprice(11), { ...products, releases: [release, release] }), /target/);
+  for (const report of ["inspect_portfolio", "research_markets"]) {
+    await assert.rejects(decide(products, actor, async () => reply(call(report, { actorId: 9 }))), /arguments/);
+  }
+  await assert.rejects(afterReports(call("develop", { target: 12, amount: 0, note })), /arguments/);
+  await assert.rejects(afterReports(call("reprice", { target: 11, note })), /arguments/);
+});
+
+test("reprice preserves integer cents and enforces the selected release's range and a price change", async () => {
+  const set = amount => afterReports(call("reprice", { target: release.id, amount, note }));
+  for (const amount of [release.minimum, 1901, release.maximum]) {
+    assert.deepEqual(await set(amount), { kind: "reprice", target: release.id, amount, note });
+  }
+  const decimal = { ...products, releases: [{ ...release, price: 19.991 }] };
+  const changed = await afterReports(call("reprice", { target: release.id, amount: 1999, note }), decimal);
+  assert.equal(changed.amount, 1999);
+  for (const amount of [1599, 2399, 1999, 19.99, 1900.1, "1900", null, NaN, Infinity]) {
+    await assert.rejects(set(amount), /amount/);
+  }
+});
+
+test("read-only portfolios and markets without opportunities don't unlock a rival's actions", async () => {
+  const data = {
+    ...products, markets: [{ actorId: actor.id }], opportunities: products.opportunities.slice(1),
+    releases: products.releases.slice(1),
+  };
+  const result = await decide(data, actor, async ({ messages, tools }) => {
+    assert.ok(!tools.some(tool => ["develop", "reprice"].includes(tool.name)));
+    if (messages.length === 1) return reply(call("inspect_portfolio"), call("research_markets"));
+    return reply(call("hold", { note }));
+  });
+  assert.equal(result.kind, "hold");
 });
 
 test("minutes must be trimmed, nonempty, single-line and fit 140 UTF-16 code units", async () => {

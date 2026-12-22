@@ -20,7 +20,7 @@ for lib in Assembly-CSharp Assembly-CSharp-firstpass UnityEngine UnityEngine.Cor
 done
 "${compiler[@]}" "${base[@]}" "${refs[@]}" -target:library -out:"$work/QoLInc.dll" QoLInc/*.cs
 printf 'Game API compile passed.\n'
-"${compiler[@]}" "${base[@]}" -out:"$work/tests.exe" QoLInc/{ShiftClock,Arrivals,StaffPlan,StaffChanges,PatchQueue,Portfolio,StoreAccounts,Executive,Meeting,RivalCouncil}.cs tests/*.cs
+"${compiler[@]}" "${base[@]}" -out:"$work/tests.exe" QoLInc/{ShiftClock,Arrivals,StaffPlan,StaffChanges,PatchQueue,Portfolio,StoreAccounts,Executive,Meeting,ProductDesk,DevelopmentOrder,RivalCouncil}.cs tests/*.cs
 runner=(dotnet exec --runtimeconfig "$sdk/dotnet.runtimeconfig.json" "$work/tests.exe")
 "${runner[@]}"
 node tests/bridge.mjs "${runner[@]}" --bridge

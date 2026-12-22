@@ -13,10 +13,12 @@ namespace QoLInc
         public readonly DistributionPlatform Store;
         private readonly SoftwareProduct software;
         public readonly int Cut;
+        public readonly double Cash;
 
         public Executive(SimulatedCompany company, MarketSimulation market)
         {
             Company = company;
+            Cash = company.Money;
             Lead = company.LeadDesigner;
             Identity = Lead.Name + ":" + Lead.BirthDate.ToInt();
             Store = company.Distribution;

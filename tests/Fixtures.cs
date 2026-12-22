@@ -45,20 +45,20 @@ partial class GameSettings
 
 partial class Company
 {
-    public enum TransactionCategory { Distribution, Deals }
+    public enum TransactionCategory { Distribution, Deals, Marketing }
     public DistributionPlatform Distribution;
     public string Name;
     public HashSet<WorkItem> WorkItems = new HashSet<WorkItem>();
     public void AddWorkItem(WorkItem item) { WorkItems.Add(item); }
 }
 
-class SoftwareCategory
+partial class SoftwareCategory
 {
     public string Name;
     public string GetPrettyName() { return Name; }
 }
 
-class SoftwareProduct
+partial class SoftwareProduct
 {
     public Company DevCompany;
     public uint ID;
