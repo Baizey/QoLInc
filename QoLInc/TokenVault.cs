@@ -3,6 +3,12 @@ using System.Runtime.InteropServices;
 
 namespace QoLInc
 {
+    // Human approval is separate from network exchanges and service probes.
+    internal static class LoginApproval
+    {
+        public const int Milliseconds = 10 * 60 * 1000;
+    }
+
     internal interface ITokenVault
     {
         string Load();

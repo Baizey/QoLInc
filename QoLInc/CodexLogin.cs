@@ -305,7 +305,7 @@ namespace QoLInc
                 cancel.ThrowIfCancellationRequested();
                 open(url);
                 Stopwatch elapsed = Stopwatch.StartNew();
-                while (elapsed.ElapsedMilliseconds < 300000)
+                while (elapsed.ElapsedMilliseconds < LoginApproval.Milliseconds)
                 {
                     cancel.ThrowIfCancellationRequested();
                     if (!server.Server.Poll(100000, SelectMode.SelectRead)) continue;
