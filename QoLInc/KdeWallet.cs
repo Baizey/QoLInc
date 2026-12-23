@@ -73,6 +73,14 @@ namespace QoLInc
             }
         }
 
+        internal static int TimeoutFor(string method)
+        {
+            // Desktop authorization can appear on access to an entry, not
+            // just when opening the wallet. Keep handle housekeeping short.
+            return method == "localWallet" || method == "isOpen" || method == "close"
+                ? 10000 : LoginApproval.Milliseconds;
+        }
+
         private static CodexFault Unavailable() { return new CodexFault("KWallet unavailable"); }
 
         private sealed class Bus : IDisposable
@@ -127,7 +135,7 @@ namespace QoLInc
                     Iter iter;
                     dbus_message_iter_init_append(request, out iter);
                     foreach (object arg in args) Append(ref iter, arg);
-                    reply = dbus_connection_send_with_reply_and_block(connection, request, method == "open" ? 120000 : 10000, Nil);
+                    reply = dbus_connection_send_with_reply_and_block(connection, request, TimeoutFor(method), Nil);
                     if (reply == Nil || dbus_message_has_signature(reply, signature) == 0 ||
                         dbus_message_iter_init(reply, out iter) == 0) throw Unavailable();
                     IntPtr value = Nil;

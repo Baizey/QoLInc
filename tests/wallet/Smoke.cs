@@ -14,6 +14,11 @@ class Smoke
         string address = Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS");
         Check(args.Length == 2 && args[0].StartsWith("unix:path=/") && args[0].Contains("/pi-tmp/") &&
             args[0].Contains("/mock-wallet-bus") && address == args[0]);
+        foreach (string method in new string[] { "open", "keyDoesNotExist", "hasFolder", "createFolder",
+            "hasEntry", "readPassword", "writePassword", "removeEntry" })
+            Check(KdeWallet.TimeoutFor(method) == TimeSpan.FromMinutes(10).TotalMilliseconds);
+        foreach (string method in new string[] { "localWallet", "isOpen", "close" })
+            Check(KdeWallet.TimeoutFor(method) == 10000);
         ITokenVault vault = TokenVault.Desktop();
         Check(vault is KdeWallet);
         switch (args[1])
