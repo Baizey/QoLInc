@@ -9,6 +9,7 @@ namespace QoLInc
     {
         public readonly SimulatedCompany Company;
         public readonly Employee Lead;
+        private readonly int hired;
         public readonly string Identity;
         public readonly DistributionPlatform Store;
         private readonly SoftwareProduct software;
@@ -20,6 +21,7 @@ namespace QoLInc
             Company = company;
             Cash = company.Money;
             Lead = company.LeadDesigner;
+            hired = Lead.Hired.ToInt();
             Identity = Lead.Name + ":" + Lead.BirthDate.ToInt();
             Store = company.Distribution;
             if (!LiveStore(Store) || Store.Owner != company || !market.DistributionPlatforms.Contains(Store))
@@ -29,6 +31,12 @@ namespace QoLInc
                 software = Store.Software;
                 Cut = BasisPoints(Store);
             }
+        }
+
+        // Selection is company-wide, but each turn belongs to exactly one tenure.
+        public bool CurrentLead()
+        {
+            return Object.ReferenceEquals(Company.LeadDesigner, Lead) && Lead.Hired.ToInt() == hired;
         }
 
         public static bool LiveStore(DistributionPlatform store)

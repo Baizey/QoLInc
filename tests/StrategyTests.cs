@@ -45,7 +45,7 @@ partial class IntrigueTests
         WriteDictionary data = new WriteDictionary();
         council.Save(data);
         council.Load(data);
-        council.Selected.Add(owner, owner.LeadDesigner);
+        council.Selected.Add(owner);
         council.Start(game, Date(3));
         Check(!Report().Contains("opportunity\t") && Report().Contains("project\t2\t") &&
             Report().Contains("financial\t2\t-10000\t2"), "Queue or interval not retained");

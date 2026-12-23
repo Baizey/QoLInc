@@ -33,7 +33,7 @@ partial class IntrigueTests
                 WriteDictionary snapshot = new WriteDictionary();
                 council.Save(snapshot);
                 council.Load(snapshot);
-                council.Selected.Add(owner, owner.LeadDesigner);
+                council.Selected.Add(owner);
                 council.Start(game, Date(month));
                 Check(ReadField(Continuity()[2]) == strategy, "Plan did not survive reload");
             }
@@ -132,8 +132,8 @@ partial class IntrigueTests
         saved[2]["LastAttempt"] = "Bad\nentry";
         saved[2]["Actions"] = new List<string> { "Bad\nentry", null };
         council.Load(snapshot);
-        council.Selected.Add(owner, lead);
-        council.Selected.Add(other, other.LeadDesigner);
+        council.Selected.Add(owner);
+        council.Selected.Add(other);
         council.Start(game, Date(1));
         Check(!Report().Contains("forged") && !Report().Contains("continuity\t2\t") && Report().Contains("continuity\t3\t") &&
             council.RecordFor(new Executive(owner, game.simulation)).Minute.Contains("grow"), "Malformed record contaminated other leaders");

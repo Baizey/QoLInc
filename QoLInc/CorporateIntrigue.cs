@@ -96,7 +96,7 @@ namespace QoLInc
             account.Update(Application.OpenURL);
             Advance();
             if (tool == null)
-                tool = new MarketTool("Corporate Intrigue", "Choose rival executives for Codex.",
+                tool = new MarketTool("Corporate Intrigue", "Choose rival companies for Codex.",
                     delegate { return new IntrigueWindow(council, account, Toggle); });
             tool.Update(HUD.Instance);
         }

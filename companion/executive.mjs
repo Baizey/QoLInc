@@ -51,7 +51,7 @@ function operationTools({ launches, campaigns, research, candidates }, action) {
       "losing its progress. Patent work cannot be replaced.", research);
   }
   offer("appoint", "Replace yourself as executive with an eligible unemployed designer from candidates. " +
-    "Pays hiringCost and ends the Codex session; renewed player consent required.", candidates);
+    "Pays hiringCost. Your successor takes over next meeting with an independent plan.", candidates);
   return tools;
 }
 

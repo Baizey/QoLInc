@@ -40,7 +40,7 @@ partial class IntrigueTests
 
     void Start(params SimulatedCompany[] people)
     {
-        foreach (SimulatedCompany person in people) council.Selected[person] = person.LeadDesigner;
+        foreach (SimulatedCompany person in people) council.Selected.Add(person);
         council.Start(game, Date(0));
     }
 
@@ -61,7 +61,7 @@ partial class IntrigueTests
         Meeting stopped = council.Pending;
         Map cut = Order("cut", 0, 1300);
         council.Stop("Off");
-        Check(!council.Enabled() && council.Pending == null && council.Selected.ContainsKey(firm), "Stop changed the draft");
+        Check(!council.Enabled() && council.Pending == null && council.Selected.Contains(firm), "Stop changed the draft");
         Check(council.Finish(game, Date(0), stopped, firm.ID, cut, null) == null &&
             shop.Changes == 0 && council.History.Count == 0, "Applied after stopping");
         council.Start(game, Date(0));
@@ -80,7 +80,7 @@ partial class IntrigueTests
         Check(loaded.RecordFor(RivalCouncil.Executives(game)[0]).Minute.Contains("grow"), "No board memory");
         firm.LeadDesigner = new Employee { Name = "Successor" };
         Check(loaded.RecordFor(RivalCouncil.Executives(game)[0]).Minute == "", "Successor inherited personal notes");
-        loaded.Selected.Add(firm, firm.LeadDesigner);
+        loaded.Selected.Add(firm);
         loaded.Start(game, Date(0));
         Check(loaded.Pending == null, "Replayed after reload");
         loaded.Begin(game, Date(1));
@@ -116,11 +116,10 @@ partial class IntrigueTests
         council.Stop("Test");
         Start(firm);
         firm.LeadDesigner = new Employee { Name = "New lead" };
-        Finish(0, firm.ID, valid);
+        Check(Finish(0, firm.ID, valid).Status == "skipped" && shop.Changes == 0, "Applied previous leader's order");
         council.Begin(game, Date(1));
-        Check(council.Pending == null && council.Selected.Count == 0, "Sent a successor without consent");
-        council.Selected.Add(firm, firm.LeadDesigner);
-        council.Start(game, Date(1));
+        Check(council.Pending.Actor(firm.ID).Lead == firm.LeadDesigner && council.Selected.Contains(firm),
+            "Lost company consent after succession");
         shop.Software = new SoftwareProduct();
         Finish(1, firm.ID, valid);
         council.Begin(game, Date(2));
@@ -269,7 +268,7 @@ partial class IntrigueTests
         RivalCouncil resumed = new RivalCouncil();
         resumed.Load(saved);
         Check(!resumed.Enabled() && resumed.Selected.Count == 0, "Restored consent with strategy");
-        foreach (SimulatedCompany company in test.council.Selected.Keys) resumed.Selected.Add(company, company.LeadDesigner);
+        foreach (SimulatedCompany company in test.council.Selected) resumed.Selected.Add(company);
         issuer.Money = 35000000; // Price changed while all trade participants are cooling down.
         resumed.Start(test.game, Date(1));
         Console.WriteLine(RequestLine(session, resumed.Pending));
@@ -304,22 +303,86 @@ partial class IntrigueTests
         Check(Finish(0, successor.ID, hold).Status == "skipped" && council.Pending == meeting,
             "Successor participated or blocked another executive");
         Check(Finish(0, buyer.ID, Order("buy", 1, 100)).Status == "applied" && buyer.Money == 199700000 &&
-            seller.Money == 10300000 && meeting.Completed.Count == 5 && !council.Selected.ContainsKey(successor) &&
+            seller.Money == 10300000 && meeting.Completed.Count == 5 && council.Selected.Contains(successor) &&
             council.Pending == null && council.Enabled(),
             "Missing last turn or incorrect balances");
         council.Begin(game, Date(1));
         Meeting next = council.Pending;
-        Check(next.Count == 4 && !Accepts(successor.ID, hold), "Changed leader rejoined the session");
+        Check(next.Count == 5 && Accepts(successor.ID, hold) && next.Actor(successor.ID).Lead == successor.LeadDesigner,
+            "Successor did not join the next meeting");
         Finish(1, seller.ID, hold);
         council.Begin(game, Date(2));
         Check(council.Pending != next && council.Finish(game, Date(2), next, buyer.ID, hold, null) == null &&
             council.Pending.Completed.Count == 0, "Unfinished turn crossed a month boundary");
     }
 
+    void CompanyConsent()
+    {
+        SimulatedCompany firm = Rival(2, 20);
+        SimulatedCompany other = Rival(3, 10);
+        Employee lead = firm.LeadDesigner;
+        DistributionPlatform shop = Store(firm, .15f, .20f);
+        Start(firm);
+        Finish(0, firm.ID, Plan("hold", 0, 0, "Personal strategy", "Next step", "Lesson"));
+        council.Begin(game, Date(1));
+        Meeting old = council.Pending;
+        council.Progress(game, old, firm.ID, "inspect_operations");
+        firm.LeadDesigner = null;
+        other.LeadDesigner = lead;
+        Check(!council.Authorized(game, old, firm.ID) &&
+            Finish(1, firm.ID, Order("cut", 0, 1400)).Status == "skipped" && shop.Changes == 0,
+            "Vacant firm executed a stale order");
+        council.Begin(game, Date(2));
+        Check(council.Enabled() && council.Pending == null && council.Selected.Contains(firm) &&
+            council.Vacancies(game).Count == 1 && council.Vacancies(game)[0] == firm,
+            "Vacancy ended the session, hid a selected firm or started an empty meeting");
+        firm.LeadDesigner = new Employee { Name = "Successor", Hired = Date(2) };
+        council.Begin(game, Date(2));
+        Check(council.Pending == null, "Granted a mid-month turn after a vacancy");
+        council.Begin(game, Date(3));
+        Check(council.Vacancies(game).Count == 0 && council.Pending.Count == 1 &&
+            council.Pending.Actor(firm.ID).Lead == firm.LeadDesigner &&
+            !council.Selected.Contains(other) && !Report().Contains("continuity\t") && !Report().Contains("resume\t") &&
+            council.RecordFor(council.Pending.Actor(firm.ID)).Minute == "", "Poaching transferred consent or memory");
+        Check(Finish(3, firm.ID, Order("cut", 0, 1400)).Status == "applied" && shop.Changes == 1,
+            "Successor could not manage the same store");
+        council.Begin(game, Date(4));
+        firm.LeadDesigner.Hired = Date(4);
+        Check(Finish(4, firm.ID, Order("cut", 0, 1300)).Status == "skipped" && shop.Changes == 1,
+            "Accepted an order from an earlier tenure");
+        council.Begin(game, Date(5));
+        firm.TakeOver = Date(5);
+        Check(Finish(5, firm.ID, Order("hold", 0, 0)).Status == "skipped" && !council.Enabled() &&
+            council.Selected.Count == 0, "Takeover retained company consent");
+        council.Selected.Add(other);
+        game.simulation.Companies.Remove(other.ID);
+        SimulatedCompany replacement = Rival(other.ID, 10);
+        replacement.LeadDesigner = lead;
+        council.Start(game, Date(6));
+        Check(!council.Enabled() && council.Pending == null && council.Selected.Count == 0,
+            "Reused company ID inherited consent");
+    }
+
+    void RevokedCompany()
+    {
+        SimulatedCompany acquired = Rival(2, 20);
+        SimulatedCompany independent = Rival(3, 10);
+        Start(acquired, independent);
+        acquired.TakeOver = Date(1);
+        Check(!council.Authorized(game, council.Pending, acquired.ID) && !council.Selected.Contains(acquired),
+            "Kept consent after detecting a takeover");
+        acquired.TakeOver = null;
+        Check(Finish(0, acquired.ID, Order("hold", 0, 0)).Status == "skipped", "Reinstated a revoked turn");
+        Finish(0, independent.ID, Order("hold", 0, 0));
+        council.Begin(game, Date(1));
+        Check(council.Pending.Count == 1 && council.Pending.Actor(independent.ID) != null,
+            "Renewed consent after takeover cancelled or dropped unrelated company");
+    }
+
     void WholeRoster()
     {
         SimulatedCompany first = Rival(2, 20);
-        council.Selected.Add(first, first.LeadDesigner);
+        council.Selected.Add(first);
         const int size = 73;
         for (uint id = 3; id < size + 2; id++) Rival(id, 20);
         Rival(80, 20).Bankrupt = true;
@@ -339,15 +402,15 @@ partial class IntrigueTests
         first.LeadDesigner = new Employee { Name = "Successor" };
         game.simulation.Companies.Remove(departed.ID);
         council.RefreshDraft(game);
-        Check(!council.Selected.ContainsKey(first) && council.Selected.Count == size - 1,
-            "Draft selected successor or counted departed firm");
+        Check(council.Selected.Contains(first) && council.Selected.Count == size && !council.Selected.Contains(departed),
+            "Draft dropped a staffed company or counted a departed firm");
         council.AddAll(game);
         SimulatedCompany late = Rival(86, 20);
         council.Start(game, Date(0));
         council.ClearSelection();
         council.AddAll(game);
         Meeting meeting = council.Pending;
-        Check(!council.Selected.ContainsKey(late) && council.Selected.Count == size && meeting.Count == size,
+        Check(!council.Selected.Contains(late) && council.Selected.Count == size && meeting.Count == size,
             "Roster changed after selection");
         for (uint id = 2; id < size + 2; id++)
         {
@@ -359,13 +422,16 @@ partial class IntrigueTests
         first.LeadDesigner = new Employee { Name = "Another successor" };
         council.RefreshDraft(game);
         council.Begin(game, Date(1));
-        Check(council.Enabled() && council.Pending.Count == size - 1 && !council.Selected.ContainsKey(first) &&
-            council.Selected.Count == size - 1, "Bulk selection followed a successor or dropped unrelated actors");
+        Check(council.Enabled() && council.Pending.Count == size && council.Selected.Contains(first) &&
+            council.Pending.Actor(first.ID).Lead == first.LeadDesigner && council.Selected.Count == size,
+            "Bulk selection dropped a company or kept the previous lead");
     }
 
     public static void Run()
     {
         new IntrigueTests().WholeRoster();
+        new IntrigueTests().CompanyConsent();
+        new IntrigueTests().RevokedCompany();
         new IntrigueTests().IndependentTurns();
         new IntrigueTests().ResumeRecords();
         new IntrigueTests().LongTermPlans();

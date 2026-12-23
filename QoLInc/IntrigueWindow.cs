@@ -148,7 +148,7 @@ namespace QoLInc
                 select[i] = ManagerUI.Button(stripes[i].gameObject, "Add", delegate {
                     if (council.Enabled() || confirm || !Visible()) return;
                     if (!council.Selected.Remove(company))
-                        council.Selected.Add(company, actor.Lead);
+                        council.Selected.Add(company);
                     Refresh();
                 });
             }
@@ -168,7 +168,7 @@ namespace QoLInc
             size = panel.rect.size;
             month = Month();
             refreshAt = Time.unscaledTime + 1f;
-            mode.GetComponentInChildren<Text>().text = confirm ? "Cancel" : history ? "Executives" : "Activity";
+            mode.GetComponentInChildren<Text>().text = confirm ? "Cancel" : history ? "Companies" : "Activity";
             toggle.GetComponentInChildren<Text>().text = council.Enabled() ? "Stop Codex" : confirm ? "Confirm" :
                 account.CanCancel ? "Cancel login" : account.Busy ? "Please wait" : account.RemovalFailed ? "Retry sign out" :
                 account.Ready ? "Start Codex" : "Sign in";
@@ -181,9 +181,11 @@ namespace QoLInc
             int selected = council.Selected.Count;
             toggle.interactable = council.Enabled() || account.CanCancel || (!account.Busy && (!account.Ready || selected > 0));
             string session = account.Ready && !account.Login.Persistent ? " · Session only" : "";
-            status.text = confirm ? selected + " · " + CodexApi.Model + " · Share plans, accounts, staff, R&D and markets monthly with OpenAI" + logging + "?\nUses your plan until stopped. Lead changes, launches, prices, trades and spending persist." :
+            string firms = selected == 1 ? "1 company" : selected + " companies";
+            status.text = confirm ? firms + " including future leads · " + CodexApi.Model + " · Monthly plan use until stopped" + logging +
+                "\nShare staff, plans, finances, R&D and markets with OpenAI? Game actions persist." :
                 account.RemovalFailed ? "Unlock the keyring to remove the saved sign-in" :
-                account.Message ?? (selected + (history ? "" : "/" + plans.Count) + " selected · " +
+                account.Message ?? ((history || council.Enabled() ? firms : selected + "/" + plans.Count + " companies") + " · " +
                     (account.Ready ? CodexApi.Model + session + " · " + council.Status : "Sign in with ChatGPT · Remember via desktop keyring"));
             displayedLink = account.Link;
             login.GetComponentInChildren<Text>(true).text = displayedLink != null ? "Copy link" : "Sign out";
@@ -198,7 +200,8 @@ namespace QoLInc
             clear.interactable = editing && selected > 0;
             ManagerUI.Place(addAll, 10, size.y - 38, 90, 28);
             ManagerUI.Place(clear, 108, size.y - 38, 80, 28);
-            int count = history ? council.History.Count : plans.Count;
+            List<SimulatedCompany> vacant = history ? null : council.Vacancies(GameSettings.Instance);
+            int count = history ? council.History.Count : plans.Count + vacant.Count;
             int total = Math.Max(1, (count + PageSize - 1) / PageSize);
             page = Math.Max(0, Math.Min(page, total - 1));
             float height = (size.y - 90) / PageSize;
@@ -213,10 +216,12 @@ namespace QoLInc
                 stripes[i].color = new Color(1, 1, 1, i % 2 == 0 ? .18f : .07f);
                 float split = history || empty ? size.x - 20 : size.x * .41f;
                 ManagerUI.Place(people[i], 8, 0, split - 16, height - 2);
-                actions[i].gameObject.SetActive(!history && !empty);
+                actions[i].gameObject.SetActive(!history && !empty && index < plans.Count);
                 if (select[i] != null) select[i].gameObject.SetActive(false);
                 if (empty) people[i].text = history ? "No decisions recorded yet." : "No independent rivals.";
                 else if (history) people[i].text = council.History[index];
+                else if (index >= plans.Count)
+                    people[i].text = vacant[index - plans.Count].Name + "\nSelected · Waiting for a lead designer";
                 else
                 {
                     ManagerUI.Place(actions[i], split, 0, size.x - split - 132, height - 2);
