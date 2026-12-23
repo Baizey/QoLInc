@@ -9,6 +9,7 @@ namespace QoLInc
         private readonly ChatAccount account = new ChatAccount(new CodexLogin(TokenVault.Desktop()));
         private MarketTool tool;
         private BoardSession board;
+        private Action restore;
 
         public override void OnActivate()
         {
@@ -25,8 +26,17 @@ namespace QoLInc
 
         private void Stop(string reason)
         {
-            if (board != null) board.Stop(GameSettings.Instance, reason);
-            board = null;
+            try
+            {
+                if (board != null) board.Stop(GameSettings.Instance, reason);
+                else council.Stop(reason);
+            }
+            finally
+            {
+                board = null;
+                if (restore != null) restore();
+                restore = null;
+            }
         }
 
         private void Detach()
@@ -61,11 +71,26 @@ namespace QoLInc
         {
             if (board != null) { Stop("Codex off"); return; }
             if (!account.Ready || !QoLMeta.Playing() || !RivalCouncil.Available(GameSettings.Instance)) return;
-            BoardJournal journal = record ? new BoardJournal() : null;
-            if (journal != null && journal.Failed) { council.Status = "Could not create private log"; return; }
-            board = new BoardSession(council, delegate { return new CodexApi(account.Login).Complete; }, journal);
-            council.Start(GameSettings.Instance, SDateTime.Now());
-            Advance();
+            if (!DevelopmentOrder.FirstLaunchAvailable) { council.Status = "Incompatible launch rules"; return; }
+            GameSettings game = GameSettings.Instance;
+            RivalCouncil session = council;
+            try
+            {
+                restore = StrategyControl.Attach(delegate(SimulatedCompany company, SimulatedCompany.ProductPrototype start) {
+                    return System.Object.ReferenceEquals(GameSettings.Instance, game) && session.Controls(game, company) &&
+                        (start == null || session.ClaimStart(company, start));
+                });
+            }
+            catch (Exception) { Stop("Strategy hooks unavailable · Check build or mods"); return; }
+            try
+            {
+                BoardJournal journal = record ? new BoardJournal() : null;
+                if (journal != null && journal.Failed) { Stop("Could not create private log"); return; }
+                board = new BoardSession(session, delegate { return new CodexApi(account.Login).Complete; }, journal);
+                session.Start(game, SDateTime.Now());
+                Advance();
+            }
+            catch (Exception) { Stop("Board unavailable · Check game state"); }
         }
 
         private void Advance()
@@ -76,7 +101,7 @@ namespace QoLInc
             {
                 board.Update(GameSettings.Instance, SDateTime.Now());
                 if (board.LogFailed) council.Status = "Recording failed · See Activity";
-                if (!council.Enabled()) board = null;
+                if (!council.Enabled()) Stop(council.Status);
             }
             catch (Exception) { Stop("Board unavailable · Check game state"); }
         }

@@ -6,11 +6,13 @@ Experimental single-player code mod. Split a team into three shifts, plan staff 
 
 ## Try it
 
-1. Close the game. With a .NET SDK installed, run the following from the repository root for the standard Linux Steam installation (PowerShell):
+1. Close the game. With a .NET SDK, curl, unzip and sha256sum installed, run the following from the repository root for the standard Linux Steam installation (PowerShell):
 
    ```powershell
    $dir = "$HOME/.local/share/Steam/steamapps/common/Software Inc/DLLMods/QoLInc"; bash check.sh --build && New-Item -Force -ItemType Directory $dir && Copy-Item ./build/QoLInc.dll $dir
    ```
+
+   The build downloads [Lib.Harmony 2.4.3](https://www.nuget.org/packages/Lib.Harmony/2.4.3) from NuGet, verifies its pinned SHA-256, and embeds its Mono DLL and MIT license. Set `QOLINC_HARMONY` to the downloaded .nupkg for offline builds. There is no Workshop dependency, separate loader or in-game download.
 
    Only the locally built DLL belongs in the install. Existing source installs can keep their previous source and cache: this game loads the DLL first. To roll back, close the game and move the DLL out of the mod folder. Keep game assemblies, settings and saves private.
 2. Start the game, review the DLL approval prompt and enable **QoLInc** in Options → Mods.
@@ -32,7 +34,15 @@ The game runs a rolling pool of up to 24 executives. QoLInc requests capacity fo
 
 In a single-player sandbox with simulated companies, the roster is read-only. Each meeting includes every eligible independent rival with a lead designer. New and returning rivals join at the next meeting. If none are eligible, the session waits and checks again next month. Companies with open stores appear first, then other staffed companies, each group sorted by cash. Vacancies appear last.
 
-Each company's current lead gets an independent Codex conversation, company finances and a persistent plan. Each of the 16 vanilla personalities has its own paragraph about ambition, judgment and blind spots. The lead weighs those instincts together, chooses whom to challenge and compares the best available move with the cost of waiting. A hold should name what waiting buys and what would trigger action. Traits never force a particular order. If the lead leaves, any unfinished order is discarded. The successor starts at the next meeting with current company facts and no inherited plan, lessons, minutes or unfinished research. A vacant position waits for a new lead. Losing company eligibility, for example through acquisition, ends that company's participation. The model chooses one action per meeting. Vanilla AI still acts independently. It can start other projects, spend on advertising, change prices and fees, and replace leaders. There is no scripted strategy fallback.
+Each company's current lead gets an independent Codex conversation, company finances and a persistent plan. Each of the 16 vanilla personalities has its own paragraph about ambition, judgment and blind spots. The lead weighs those instincts together, chooses whom to challenge and compares the best available move with the cost of waiting. A hold should name what waiting buys and what would trigger action. Traits never force a particular order. If the lead leaves, any unfinished order is discarded. The successor starts at the next meeting with current company facts and no inherited plan, lessons, minutes or unfinished research. A vacant position waits for a new lead. Losing company eligibility, for example through acquisition, ends that company's participation. The model chooses one action per meeting. There is no scripted strategy fallback.
+
+### Executive control
+
+Confirm loads Harmony in memory. QoLInc verifies the reviewed simulation methods and first-launch rules before starting any meetings. An incompatible game build, another loaded Harmony copy or a conflict on these methods can block Start. Stop, reload, exit or mod deactivation revoke the override. QoLInc never writes game assemblies or changes the saved autonomy flag.
+
+- During the session the game skips eligible rivals’ automatic product and add-on starts, own-catalog advertising, new research selection, annual store fee resets and voluntary lead replacement. Startup executives can commission their first title. No executive tool currently starts add-ons.
+- Projects commissioned and started in the same session rejoin the game’s work-offer and fan logic. Inherited queues retain ordinary queue behavior. The game still handles expenses, launches, existing research and patents, contracted advertising, product maintenance, ports, platform creation and distribution agreements, retirement, vacancy filling and insolvency.
+- The native stock routine skips discretionary corporate buybacks, accumulation from corporate holders and profit-taking for managed sellers. Private investor buybacks and purchases, control resolution, financing and forced transfers retain native rules. This does not yet introduce negotiation: the executive minority-purchase tool, player stock windows and market placements still use their existing settlement paths.
 
 **Plan continuity.** Each executive sets a long-term strategy and a next milestone with a date or trigger. It can also keep lessons about competitors and past decisions. Every meeting starts with that record, the last public minute, current projects, ongoing research and valuations of up to eight of its largest rival holdings, even during trade cooldowns. The executive can keep or revise each part independently, including while holding. Revisions accompany the existing action call and require no extra model calls.
 
@@ -50,7 +60,7 @@ The game supplies the last attempted result and the last six applied actions wit
 - **Research:** On the first day of a month, select an unlocked specialty from the company's software types. Starting a different field discards ongoing research progress. Patent work cannot be replaced. The report estimates monthly research wages. The game handles payroll, completion and any patent application.
 - **Appoint:** Rival staffing is modeled through payroll and capacity. The only individual hire is a new lead designer. Between projects, an eligible executive may step down for a qualified, more creative free agent. The signing and a month's salary must fit within 10% of cash. No player bids, protected severance contracts or poaching. An appointment uses the company’s turn. The replacement can act at the next meeting.
 
-A development order uses the game's own project queue. Newly founded studios handle their first launch themselves. Designer-owned sequels require the original designer to remain in charge. The order uses existing research and respects the company's framework policy. It needs an empty queue, no current project in that category and valid platforms, technology and dependencies. Some opportunities can fail those checks at execution. The game generates features, name, launch price and quality. New IP uses outright sales; sequels retain the predecessor's billing model. Premarketing immediately costs up to 10% of company cash. Production starts as capacity opens, with native expenses and scheduling. Projects remain in the save when you stop Codex.
+A development order uses the game's own project queue. First launches apply the game’s historical technology cutoff before pricing and scheduling. Designer-owned sequels require the original designer to remain in charge. The order uses existing research and respects the company's framework policy. It needs an empty queue, no current project in that category and valid platforms, technology and dependencies. Some opportunities can fail those checks at execution. The game generates features, name, launch price and quality. New IP uses outright sales; sequels retain the predecessor's billing model. Premarketing immediately costs up to 10% of company cash. Production starts as capacity opens, with native expenses and scheduling. Projects remain in the save when you stop Codex.
 
 ### Optional decision journal
 
@@ -110,6 +120,8 @@ The mod adjusts queued trips, not people at work or already on the bus. The game
 ## Validation
 
 Run `bash check.sh` with Bash, Node 22.19+ and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the DLL against the installed assemblies in C# 3 mode and runs offline account, provider, scheduler and native action tests. No game files are distributed or modified.
+
+On Linux, `bash check.sh --patch-test` runs the packaged DLL in an isolated process under the installed game’s Mono using Python 3. It checks mod discovery, native first-launch binding, selective gates, research dispatch and removal over two sessions. It does not launch a game or open a save.
 
 On Linux, `bash check.sh --wallet-test` runs separate save, restart, rotation and sign-out processes against a private D-Bus daemon and mock KWallet. It requires dbus-daemon, Python 3, dbus-python and PyGObject. It never uses the desktop wallet.
 

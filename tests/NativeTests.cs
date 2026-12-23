@@ -118,7 +118,7 @@ partial class IntrigueTests
         for (uint id = 2; id < slots + 5; id++) Rival(id, 20);
         council.Start(game, Date(0));
         Meeting first = council.Pending;
-        int started = 0, waiting = 0, next = 0, repeated = 0, promoted = 0;
+        int started = 0, waiting = 0, next = 0, repeated = 0, promoted = 0, signalled = 0;
         uint queued = first.Participants.Last();
         uint acquired = first.Participants.Skip(slots + 1).First();
         CompleteTurn answer = delegate(string prompt, List<object> input, List<object> tools, CancellationToken cancel) {
@@ -128,6 +128,9 @@ partial class IntrigueTests
             {
                 if (Interlocked.Increment(ref started) > 1)
                 {
+                    cancel.Register(delegate {
+                        if (Interlocked.Increment(ref signalled) == 1) throw new Exception("Synthetic callback failure");
+                    });
                     Interlocked.Increment(ref waiting);
                     cancel.WaitHandle.WaitOne(9000);
                 }
@@ -152,6 +155,7 @@ partial class IntrigueTests
             Check(first.Completed[acquired].Status == "skipped" && started == slots + 1,
                 "A full worker pool retained a queued takeover or dispatched it");
             session.Update(game, Date(1));
+            Check(signalled == slots, "One failed cancellation stranded workers");
             Check(council.Pending.Actor(acquired) != null, "Cancelled takeover missed the fresh roster");
             NativeTests.Until(delegate { session.Update(game, Date(1)); return next >= slots; });
             Check(repeated == 0 && promoted == 1 && next == slots && council.History.Count == 1,

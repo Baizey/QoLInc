@@ -29,6 +29,8 @@ namespace QoLInc
 
         public static bool FirstLaunchAvailable { get { return LimitInitialTechs != null; } }
 
+        public SimulatedCompany.ProductPrototype Queued { get; private set; }
+
         public DevelopmentOrder(SimulatedCompany company, SoftwareType type, SoftwareCategory category, SoftwareProduct predecessor)
             : base(company, type, category, predecessor) { }
 
@@ -160,7 +162,7 @@ namespace QoLInc
             bool frameworks = Company.Type.Frameworks;
             SoftwareFramework framework = frameworks ? SimulatedCompany.FindFramework(Company, Category, now, Company.BusinessSavy) : null;
             bool createFramework = frameworks && framework == null && Category.Iterative > .5f;
-            // Use currently available technology. Leave automatic research to vanilla.
+            // Use currently available technology. Research starts are separate executive orders.
             Dictionary<string, TechLevel> techs = SimulatedCompany.PickTechs(Category, now, needs, framework, Company);
             if (techs == null) return Reject("required technology or tool unavailable");
             double[] audience = Product == null ? SimulatedCompany.PickMarketFocus(Category, .75f + Company.BusinessSavy * .2f, now)
@@ -186,22 +188,23 @@ namespace QoLInc
             }
             TechLevel.CleanTechLevels(techs, features);
             float duration = Type.DevTime(features, Category, Company, techs, systems, framework, createFramework, Product);
+            if (!(duration > 0) || Single.IsInfinity(duration)) return Reject("invalid development time");
             // Simulate dates the first design using its original tech, then prices and
             // schedules with the limited tech. PickReleaseDate clears the flag at queue pickup.
             try
             {
                 if ((bool)FirstLaunch.GetValue(Company))
                 {
-                    if (!(duration > 0) || Single.IsInfinity(duration)) return Reject("invalid development time");
                     int months = UnityEngine.Mathf.RoundToInt(GameData.ProjectDevTimeGeneric(UnityEngine.Mathf.RoundToInt(duration)));
                     LimitInitialTechs(Company, techs, Category, now - months);
-                    duration = Type.DevTime(features, Category, Company, techs, systems, framework, createFramework, Product);
                 }
             }
             catch (Exception) { return Reject("first launch technology check failed"); }
+            // Vanilla excludes framework work when budgeting premarketing.
+            float campaignTime = Type.DevTime(features, Category, Company, techs, systems, null, false, Product);
             bool subscription = Product != null && Product.SubscriptionBased;
             float price = SimulatedCompany.PickPrice(Type, Category, subscription, features, techs, Company.BusinessSavy);
-            if (!(duration > 0 && price > 0) || Single.IsInfinity(duration) || Single.IsInfinity(price))
+            if (!(campaignTime > 0 && price > 0) || Single.IsInfinity(campaignTime) || Single.IsInfinity(price))
                 return Reject("invalid development time or price");
             string name = Product == null ? market.GenerateProductName(Category, null, false) :
                 market.GenerateProductSequalName(Product.Name, false);
@@ -213,13 +216,14 @@ namespace QoLInc
             double code = Company.PickQuality(false, true), art = Company.PickQuality(true, true);
             double codeQuality = Company.PickQuality(false, false), artQuality = Company.PickQuality(true, false);
             string newFramework = createFramework ? market.GenerateFrameworkName(null) : null;
-            KeyValuePair<double, double> launch = Company.Premarket(duration);
+            KeyValuePair<double, double> launch = Company.Premarket(campaignTime);
             try
             {
                 SimulatedCompany.ProductPrototype prototype = new SimulatedCompany.ProductPrototype(name, Type, Category,
                     required, systems, code, art, codeQuality, artQuality, price, subscription, audience, Company,
                     false, (float)launch.Key, Product, features, techs, launch.Value, framework, newFramework);
                 Company.ProjectQueue.Add(prototype);
+                Queued = prototype;
             }
             catch (Exception)
             {

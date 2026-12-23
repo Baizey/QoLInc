@@ -40,6 +40,9 @@ partial class IntrigueTests
             owner.Limits == 2 && owner.Cutoff.Year == 89 && owner.Cutoff.Month == 1 && owner.LimitedCategory == example.Category &&
             owner.ProjectQueue[0].Historical && owner.ProjectQueue[0].Price == 45 && owner.MarketingDuration == 10 &&
             owner.Money == 79990000, "First launch lost historical tech, timing, price or native flag ownership");
+        SimulatedCompany.ProductPrototype start = owner.ProjectQueue[0];
+        Check(!council.ClaimStart(owner, null) && council.ClaimStart(owner, start) && !council.ClaimStart(owner, start),
+            "Lost or duplicated a commissioned start");
     }
 
     void ProductStrategy()
@@ -64,6 +67,9 @@ partial class IntrigueTests
         Map sequel = Order("develop", 3, 0);
         Finish(1, owner.ID, sequel);
         Check(council.Finish(game, Date(1), meeting, owner.ID, sequel, null) == null, "Replayed sequel");
+        owner.ProjectQueue[0].Deal = true;
+        Check(!council.ClaimStart(owner, owner.ProjectQueue[0]), "Offered already contracted work");
+        owner.ProjectQueue[0].Deal = false;
         Check(owner.ProjectQueue.Count == 1 && owner.ProjectQueue[0].SequelTo == p && owner.ProjectQueue[0].Name == "Echo II" &&
             owner.ProjectQueue[0].NewFramework == "Test framework" && owner.Limits == 0 && owner.ProjectQueue[0].Price == 60 &&
             owner.Money == 78490000 && p.Type.Designs == 1 && owner.Releases.Count == 0, "Bad or duplicate sequel, cost or timing");

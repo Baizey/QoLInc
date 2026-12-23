@@ -132,7 +132,7 @@ class SoftwareType
     public float DevTime(FeatureBase[] features, SoftwareCategory category, Company company, Dictionary<string, TechLevel> techs,
         SoftwareProduct[] systems, object framework, bool newFramework, SoftwareProduct predecessor)
     {
-        return techs.ContainsKey("Historical") ? 10 : 11.75f;
+        return techs.ContainsKey("Historical") ? (newFramework ? 14 : 10) : 11.75f;
     }
 }
 
