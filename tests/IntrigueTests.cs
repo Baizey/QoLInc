@@ -427,6 +427,7 @@ partial class IntrigueTests
         new IntrigueTests().MemorySafety();
         new IntrigueTests().RecordIsolation();
         new IntrigueTests().LegacyMinute();
+        new IntrigueTests().EconomicContext();
         new IntrigueTests().AccountsAndCampaigns();
         new IntrigueTests().ReleaseControl();
         new IntrigueTests().Research();

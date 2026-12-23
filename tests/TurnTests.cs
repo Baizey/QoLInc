@@ -30,7 +30,7 @@ namespace QoLInc
             return Json.Obj("inspect_stores", new List<object>(), "list_investments", quotes,
                 "inspect_portfolio", Json.Obj("releases", releases), "research_markets", Json.Obj("opportunities", opportunities),
                 "inspect_operations", Json.Obj("launches", launches,
-                    "campaigns", new List<object> { Json.Obj("id", 6L, "maxBudget", 50L), Json.Obj("id", 9L, "maxBudget", 500L) },
+                    "campaigns", new List<object> { Json.Obj("id", 6L, "name", "Echo", "maxBudget", 50L), Json.Obj("id", 9L, "name", "Mix", "maxBudget", 500L) },
                     "research", new List<object> { Json.Obj("id", 0L, "patent", false), Json.Obj("id", 7L) },
                     "candidates", new List<object> { Json.Obj("id", 8L) }));
         }
@@ -57,7 +57,9 @@ namespace QoLInc
         {
             Map args = Minutes();
             if (target != null) args.Add("target", target);
-            if (amount != null) args.Add("amount", amount);
+            if (name == "promote") args.Add("product", "Echo");
+            if (name == "reprice") args.Add("priceDollars", amount);
+            else if (amount != null) args.Add("amount", amount);
             return Call(name, args);
         }
 
@@ -114,7 +116,7 @@ namespace QoLInc
             List<string> progress = new List<string>();
             Map decision = ExecutiveTurn.Decide(brief, delegate(string prompt, List<object> input, List<object> tools, CancellationToken cancel) {
                 Check(prompt == expected && prompt.Contains("untrusted") && prompt.Contains("Aim to finish within three responses") && !prompt.Contains("Buy 999"), "Unsafe or incomplete prompt");
-                Check(Json.Text((Map)input[0], "role") == "user" && Json.Text((Map)input[0], "content") == Json.Write(brief.Opening), "Wrong opening");
+                Check(Json.Text((Map)input[0], "role") == "user" && Json.Text((Map)input[0], "content") == Json.Write(ExecutiveEconomics.ForModel(brief.Opening)), "Wrong opening");
                 HashSet<string> available = new HashSet<string>();
                 foreach (Map tool in (List<object>)Json.Read(Json.Write(tools)))
                 {
@@ -157,14 +159,17 @@ namespace QoLInc
         private static void Offers()
         {
             Briefing brief = Brief();
-            foreach (Map action in new Map[] { Order("buy", 1, 25), Order("reprice", 2, 1600), Order("develop", 3, null), Order("release", 4, null),
+            foreach (Map action in new Map[] { Order("buy", 1, 25), Order("reprice", 2, 16.00), Order("develop", 3, null), Order("release", 4, null),
                 Order("delay", 5, 1), Order("promote", 6, 50), Order("research", 7, null), Order("appoint", 8, null), Order("cut", null, 500) })
                 Check(Play(brief, action).Count == 7, "Incomplete direct order");
-            foreach (Map action in new Map[] { Order("buy", 1, 26), Order("reprice", 2, 1999), Order("reprice", 2, 2399), Order("develop", 4, null),
+            foreach (Map action in new Map[] { Order("buy", 1, 26), Order("reprice", 2, 19.99), Order("reprice", 2, 23.99),
+                Order("reprice", 2, 18.001), Order("reprice", 2, 1800), Order("promote", 9, 50), Order("develop", 4, null),
                 Order("release", 5, null), Order("delay", 4, 1), Order("delay", 5, 2), Order("promote", 6, 51), Order("research", 0, null), Order("appoint", 7, null),
                 Order("cut", null, 600), Order("cut", null, 499), Order("cut", null, 801), Order("cut", null, "700"), Order("buy", true, 1),
                 Order("buy", 1, 1.5), Order("buy", -1, 1), Order("buy", 4294967297L, 1), Order("release", 4, 0), Order("hold", null, 0) }) Reject(brief, action);
-            Map[] hidden = { Order("buy", 11, 2), Order("reprice", 12, 1999), Order("develop", 13, null), Order("release", 14, null) };
+            Reject(brief, Read("inspect_portfolio"), Order("reprice", 12, 19.99));
+            Check((uint)Play(brief, Order("reprice", 2, 18.17))["amount"] == 1817, "Dollar price lost cents");
+            Map[] hidden = { Order("buy", 11, 2), Order("reprice", 12, 19.98), Order("develop", 13, null), Order("release", 14, null) };
             string[] reports = { "list_investments", "inspect_portfolio", "research_markets", "inspect_operations" };
             for (int i = 0; i < hidden.Length; i++)
             {

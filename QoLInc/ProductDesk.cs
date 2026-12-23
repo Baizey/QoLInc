@@ -50,13 +50,15 @@ namespace QoLInc
 
         public override bool Accepts(string kind, uint amount)
         {
-            return kind == "reprice" && amount >= Minimum && amount <= Maximum && !(amount / 100f).Equals(price);
+            return kind == "reprice" && amount >= Minimum && amount <= Maximum &&
+                ExecutiveEconomics.ChangesPrice(price, amount);
         }
 
         public override string Execute(MarketSimulation market, SDateTime now, uint amount)
         {
             if (!Available(market) || !Accepts("reprice", amount) || !Product.ChangePrice(amount / 100f)) return null;
-            return Product.Name + " → " + (amount / 100.0).Currency();
+            return Product.Name + " · $" + ExecutiveEconomics.DisplayPrice(price).ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
+                " → $" + (amount / 100.0).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 
@@ -91,10 +93,11 @@ namespace QoLInc
             return Meeting.Encode(type.Name + " / " + category.Name);
         }
 
-        private static void Project(StringBuilder output, uint id, SimulatedCompany.ProductPrototype project, bool queued)
+        private static void Project(StringBuilder output, SimulatedCompany company, SimulatedCompany.ProductPrototype project, bool queued)
         {
             string date = queued ? "queued" : (project.ReleaseDate.Month + 1).ToString("00") + "/" + project.ReleaseDate.RealYear;
-            Meeting.Row(output, "project", id, Label(project.Type, project.Category), Meeting.Encode(project.Name), Meeting.Encode(date));
+            Meeting.Row(output, "project", company.ID, Label(project.Type, project.Category), Meeting.Encode(project.Name),
+                Meeting.Encode(date), queued ? null : ExecutiveEconomics.MonthlyCost(company, project));
         }
 
         private void Offer(StringBuilder output, DevelopmentOrder order, string label, string predecessor)
@@ -106,8 +109,8 @@ namespace QoLInc
         public void Report(StringBuilder output, GameSettings game, SimulatedCompany company, SDateTime now)
         {
             MarketSimulation market = game.simulation;
-            foreach (SimulatedCompany.ProductPrototype project in company.Releases) Project(output, company.ID, project, false);
-            foreach (SimulatedCompany.ProductPrototype project in company.ProjectQueue) Project(output, company.ID, project, true);
+            foreach (SimulatedCompany.ProductPrototype project in company.Releases) Project(output, company, project, false);
+            foreach (SimulatedCompany.ProductPrototype project in company.ProjectQueue) Project(output, company, project, true);
             foreach (SoftwareType type in market.SoftwareTypes.Values)
             {
                 if (type == market.DigitalDistSoft || !type.IsUnlocked(now.Year)) continue;
@@ -135,7 +138,9 @@ namespace QoLInc
                             if (editable) orders.Add(price);
                             Meeting.Row(output, "release", company.ID, editable ? orders.Count : 0, label,
                                 Meeting.Encode(product.Name), product.Userbase, Portfolio.Units(product), product.Price,
-                                editable ? price.Minimum : 0, editable ? price.Maximum : 0, product.SubscriptionBased ? 1 : 0);
+                                editable ? price.Minimum : 0, editable ? price.Maximum : 0, product.SubscriptionBased ? 1 : 0,
+                                ExecutiveEconomics.Units(product, now, 1), ExecutiveEconomics.Units(product, now, 2),
+                                Math.Round(product.Sum - product.Loss));
                             if (!canDevelop) continue;
                             DevelopmentOrder sequel = new DevelopmentOrder(company, type, category, product);
                             if (sequel.Available(market, now)) Offer(output, sequel, label, product.Name);

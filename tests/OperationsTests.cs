@@ -15,6 +15,48 @@ partial class IntrigueTests
         return 0;
     }
 
+    void EconomicContext()
+    {
+        SimulatedCompany owner = Rival(2, 1);
+        SoftwareProduct p = Catalog(owner);
+        p.Release = Date(11);
+        p.Price = 81.62386f;
+        p.Sum = 30000;
+        p.Loss = 34000;
+        p.Digital.AddRange(new int[] { 70, 55, 1000 });
+        p.Physical.AddRange(new int[] { 9, 0, 900 });
+        owner.Cashflow["Balance"] = new List<float> { 1250000, 1000000 };
+        council.Start(game, Date(13));
+        Briefing b = Briefing.Build(Report())[owner.ID];
+        Map view = (Map)ExecutiveEconomics.ForModel(b.Opening);
+        Map financial = (Map)view["financial"], summary = (Map)view["overview"];
+        Map release = (Map)((List<object>)summary["releases"])[0];
+        Check((double)release["price"] == 81.62 && (double)release["minPrice"] == 65.3 && (double)release["maxPrice"] == 97.94 &&
+            !release.ContainsKey("minimum") && !release.ContainsKey("maximum"), "Prices mix dollars and cents");
+        Check((double)release["lastMonthUnits"] == 55 && (double)release["priorMonthUnits"] == 79 &&
+            (double)release["lifetimeProfit"] == -4000, "Included a partial month, lost December or confused profit with sales");
+        Check((double)financial["lastMonthCashChange"] == -250000 && (double)financial["monthsAtLastCashBurn"] == 4,
+            "Bad runway or balance change");
+        List<object> projects = (List<object>)summary["opportunities"];
+        Check(projects.Count == 2 && (string)((Map)projects[0])["projectType"] == "new IP" &&
+            (string)((Map)projects[1])["projectType"] == "sequel", "Unknown project type");
+        Check(!Accepts(owner.ID, Order("reprice", 2, 8162)), "Accepted a fractional-cent adjustment");
+        Decision repriced = Finish(13, owner.ID, Order("reprice", 2, 8512));
+        Check(repriced.Result.Contains("$81.62 → $85.12"), "Receipt lost cents or direction");
+        p.SubscriptionBased = true;
+        Check(ExecutiveEconomics.Units(p, Date(12), 1) == 70 && ExecutiveEconomics.Units(p, Date(12), 2) == null &&
+            ExecutiveEconomics.Units(p, Date(15), 1) == null, "Subscribers counted as sales or missing month invented");
+        SimulatedCompany.ProductPrototype active = ActiveProject(owner, p);
+        owner.Cashflow["Balance"].Add(2000000);
+        council.Begin(game, Date(14));
+        b = Briefing.Build(Report())[owner.ID];
+        Map project = (Map)((List<object>)b.Opening["projects"])[0];
+        Check((double)project["estimatedMonthlyCost"] == 16000 && !((Map)b.Opening["financial"]).ContainsKey("monthsAtLastCashBurn"),
+            "Wrong monthly run-rate or gain shown as burn");
+        active.Deal = true;
+        Check(ExecutiveEconomics.MonthlyCost(owner, active) == null, "External deal presented as ordinary payroll");
+    }
+
     void AccountsAndCampaigns()
     {
         SimulatedCompany owner = Rival(2, 1);

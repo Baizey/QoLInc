@@ -122,9 +122,9 @@ namespace QoLInc
                     Map data = Get(brief.Reports, report) as Map;
                     if (seen.Contains(report) || data == null || !data.Values.OfType<List<object>>().Any(rows => rows.Count != 0)) continue;
                     if (report == "inspect_portfolio") Add(report,
-                        "Read your releases (price in dollars, minimum and maximum in cents, id 0 is read-only) and projects (queued or expected MM/YYYY).", null);
+                        "Read releases (price, minPrice, maxPrice in dollars; id 0 is read-only) and projects (queued or expected MM/YYYY).", null);
                     else if (report == "research_markets") Add(report,
-                        "Read total active users by category, your recognition, the most-used product and its price in dollars, plus development opportunities. Empty predecessor means new IP.", null);
+                        "Read total active users by category, your recognition, the most-used product and its price in dollars, plus development opportunities. Check projectType and predecessor.", null);
                     else Add(report, "Inspect launches (scheduledMonths = calendar months until launch), campaigns, R&D (id 0 ongoing; monthlyWages estimated), " +
                         "current lead (staff.focus = remaining capacity) and successors. Unlock release, delay, promote, research or appoint where offered. " +
                         "Ledger: signed dollars for the most recent closed month (latest) and preceding month (prior only if periods=2). " +
@@ -134,15 +134,15 @@ namespace QoLInc
                 Add("hold", "Wait this month. State what waiting gains and a specific trigger to act.", new Map());
                 Offer("buy", "Buy shares from one of your quotes.", Rows(available, "list_investments"),
                     "Quote id from overview.investments or list_investments.", Integer("Shares to buy, up to the quote's maxShares.", 1, UInt32.MaxValue));
-                Offer("develop", "Queue a product or sequel. Premarketing can cost up to 10% of cash immediately; production has ongoing costs once capacity opens.",
+                Offer("develop", "Queue exactly the offered projectType (new IP or sequel). Premarketing can cost up to 10% of cash immediately; production has ongoing costs once capacity opens.",
                     Rows(Get(available, "research_markets") as Map, "opportunities"), "Opportunity id from overview.opportunities or research_markets.", null);
-                Offer("reprice", "Change the price of one of your releases.", Rows(Get(available, "inspect_portfolio") as Map, "releases"),
-                    "Positive release id from overview.releases or inspect_portfolio.", Integer("New price in cents, within this release's minimum and maximum.", 0, UInt32.MaxValue));
+                Offer("reprice", "Change a release price in dollars. Use hold to keep its displayed price.", Rows(Get(available, "inspect_portfolio") as Map, "releases"),
+                    "Positive release id from overview.releases or inspect_portfolio.", Json.Obj("type", "number", "description", "New dollar price with at most two decimals, within minPrice and maxPrice.", "minimum", 1, "maximum", 1500000));
                 Map operations = Get(available, "inspect_operations") as Map;
                 Offer("release", "Request release of a launch on the next simulation tick. Incomplete work incurs a penalty.", Rows(operations, "launches"), null, null);
                 Offer("delay", "Postpone a launch. Remaining work and ongoing costs are preserved.", Rows(operations, "launches"), null,
                     Integer("Months to add, up to this launch's maxDelay.", 1, 3));
-                Offer("promote", "Fund one additional postlaunch campaign using its campaign id.", Rows(operations, "campaigns"), null,
+                Offer("promote", "Fund a campaign. Match the campaign id and exact product name, not a release id.", Rows(operations, "campaigns"), null,
                     Integer("Whole dollars to spend, up to this campaign's maxBudget.", 1, UInt32.MaxValue));
                 List<object> research = Rows(operations, "research");
                 if (!research.Cast<Map>().Any(row => Number(row, "id") == 0 && Equals(Get(row, "patent"), true)))
@@ -182,7 +182,8 @@ namespace QoLInc
                 targets.Add(name, choices);
                 Map target = source == null ? Json.Obj("type", "integer", "enum", choices.Keys.ToArray()) : Integer(source, 1, UInt32.MaxValue);
                 Map properties = Json.Obj("target", target);
-                if (amount != null) properties.Add("amount", amount);
+                if (amount != null) properties.Add(name == "reprice" ? "priceDollars" : "amount", amount);
+                if (name == "promote") properties.Add("product", Json.Obj("type", "string", "description", "Copy the campaign name exactly."));
                 Add(name, description, properties);
             }
 
@@ -200,12 +201,20 @@ namespace QoLInc
                 Map order = Json.Obj("kind", name, "target", 0u, "amount", 0u);
                 foreach (var field in schema)
                 {
+                    if (field.Key == "product") continue; // Verified against the chosen campaign below.
                     Map spec = (Map)field.Value;
                     if (Json.Text(spec, "type") == "string")
                         order[field.Key] = Fit(Json.Text(args, field.Key), (int)spec["minLength"], (int)spec["maxLength"]);
                     else
                     {
                         double n = Number(args, field.Key);
+                        if (field.Key == "priceDollars")
+                        {
+                            double cents = Math.Round(n * 100);
+                            if (!Whole(cents, 100, 150000000) || n != cents / 100) throw new CodexFault("Invalid release price");
+                            order["amount"] = (uint)cents;
+                            continue;
+                        }
                         if (field.Key == "target")
                         {
                             if (!Whole(n, 1, UInt32.MaxValue)) throw new CodexFault("Invalid action target");
@@ -223,9 +232,10 @@ namespace QoLInc
                 if ((name == "buy" && !Whole(Number(row, "maxShares"), amount, UInt32.MaxValue)) ||
                     (name == "delay" && amount > Number(row, "maxDelay")) || (name == "promote" && amount > Number(row, "maxBudget")))
                     throw new CodexFault("Action exceeds offer");
-                // PriceOrder compares single-precision dollars, not rounded display cents.
+                if (name == "promote" && (!(Get(args, "product") is string) || !Equals(Get(args, "product"), Get(row, "name"))))
+                    throw new CodexFault("Invalid action target");
                 if (name == "reprice" && (!Whole(Number(row, "minimum"), 0, amount) || !Whole(Number(row, "maximum"), amount, UInt32.MaxValue) ||
-                    (amount / 100f).Equals((float)Number(row, "price")))) throw new CodexFault("Invalid release price");
+                    !ExecutiveEconomics.ChangesPrice(Number(row, "price"), amount))) throw new CodexFault("Invalid release price");
                 return order;
             }
         }
@@ -242,7 +252,7 @@ namespace QoLInc
             }
             string instructions = ExecutivePrompt.Compose(Rows((Map)brief.Opening["actor"], "traits"));
             HashSet<string> ids = new HashSet<string>();
-            List<object> input = new List<object> { Json.Obj("role", "user", "content", Json.Write(brief.Opening)) };
+            List<object> input = new List<object> { Json.Obj("role", "user", "content", Json.Write(ExecutiveEconomics.ForModel(brief.Opening))) };
             // No call budget: each non-decision must consume at least one new report.
             while (true)
             {
@@ -282,7 +292,7 @@ namespace QoLInc
                     if (!reports.ContainsKey(name))
                     {
                         seen.Add(name);
-                        reports.Add(name, Json.Write(brief.Reports[name]));
+                        reports.Add(name, Json.Write(ExecutiveEconomics.ForModel(brief.Reports[name])));
                     }
                     input.Add(Json.Obj("type", "function_call_output", "call_id", call["call_id"], "output", reports[name]));
                 }

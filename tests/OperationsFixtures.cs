@@ -103,6 +103,11 @@ partial class SimulatedCompany
         public TechLevel Patent;
         public TechResearch(string spec, SDateTime eta, int year) { Spec = spec; ETA = eta; Year = year; }
     }
+    private double GetProductMonthlyCost(ProductPrototype project)
+    {
+        return 16000.0 / GameSettings.DaysPerMonth;
+    }
+
     public partial class ProductPrototype
     {
         public SimulatedCompany DevCompany;
