@@ -66,8 +66,27 @@ namespace QoLInc
     internal class ProductDesk
     {
         private readonly List<ExecutiveOrder> orders = new List<ExecutiveOrder>();
-        private readonly Dictionary<SoftwareCategory, List<SoftwareProduct>> markets =
-            new Dictionary<SoftwareCategory, List<SoftwareProduct>>();
+        // A meeting reads one catalog. Count public users once, preserving
+        // the game's first-on-tie leader and each owner's release order.
+        private sealed class Market
+        {
+            public long Users;
+            public SoftwareProduct Leader;
+            public readonly Dictionary<Company, List<SoftwareProduct>> ByOwner = new Dictionary<Company, List<SoftwareProduct>>();
+
+            public void Add(SoftwareProduct product)
+            {
+                Users += product.Userbase;
+                if (Leader == null || product.Userbase > Leader.Userbase) Leader = product;
+                if (!Portfolio.Owned(product, product.DevCompany)) return;
+                List<SoftwareProduct> owned;
+                if (!ByOwner.TryGetValue(product.DevCompany, out owned))
+                    ByOwner.Add(product.DevCompany, owned = new List<SoftwareProduct>());
+                owned.Add(product);
+            }
+        }
+
+        private readonly Dictionary<SoftwareCategory, Market> markets = new Dictionary<SoftwareCategory, Market>();
 
         // ChooseOS and ChooseNeeds use the full active catalog, not just public
         // releases in the sales report. In-house tools can serve their owner.
@@ -83,9 +102,10 @@ namespace QoLInc
                     catalog.Add(product.Type.Name, releases = new List<SoftwareProduct>());
                 releases.Add(product);
                 if (product.Type == market.DigitalDistSoft || product.IsMock || product.InHouse || product.DevCompany == null) continue;
-                if (!markets.TryGetValue(product.Category, out releases))
-                    markets.Add(product.Category, releases = new List<SoftwareProduct>());
-                releases.Add(product);
+                Market category;
+                if (!markets.TryGetValue(product.Category, out category))
+                    markets.Add(product.Category, category = new Market());
+                category.Add(product);
             }
         }
 
@@ -130,17 +150,15 @@ namespace QoLInc
                     DevelopmentOrder entry = new DevelopmentOrder(company, type, category, null);
                     bool canDevelop = relevant && entry.Available(market, now) && entry.Feasible(market, now, catalog);
                     if (canDevelop) Offer(output, entry, label, "");
-                    SoftwareProduct leader = null;
-                    long users = 0;
+                    Market summary;
                     List<SoftwareProduct> products;
-                    if (markets.TryGetValue(category, out products))
+                    markets.TryGetValue(category, out summary);
+                    SoftwareProduct leader = summary == null ? null : summary.Leader;
+                    if (summary != null && summary.ByOwner.TryGetValue(company, out products))
                     {
+                        relevant = true;
                         foreach (SoftwareProduct product in products)
                         {
-                            users += product.Userbase;
-                            if (leader == null || product.Userbase > leader.Userbase) leader = product;
-                            if (!Portfolio.Owned(product, company)) continue;
-                            relevant = true;
                             PriceOrder price = new PriceOrder(product);
                             bool editable = price.Available(market);
                             if (editable) orders.Add(price);
@@ -155,7 +173,7 @@ namespace QoLInc
                         }
                     }
                     if (relevant)
-                        Meeting.Row(output, "market", company.ID, label, company.GetReputation(category), users,
+                        Meeting.Row(output, "market", company.ID, label, company.GetReputation(category), summary == null ? 0 : summary.Users,
                             Meeting.Encode(leader == null ? "" : leader.DevCompany.Name), Meeting.Encode(leader == null ? "" : leader.Name),
                             leader == null ? 0 : leader.Userbase, leader == null ? "0" : leader.Price.ToString("R", CultureInfo.InvariantCulture));
                 }

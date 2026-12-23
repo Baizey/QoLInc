@@ -67,7 +67,8 @@ partial class Company
         NewStock block = NewStock.Find(s => s.Buyer == owner);
         return block == null ? 0 : (double)block.Shares / Shares;
     }
-    public double GetShareWorth(bool includeStocks) { return Money / Shares; }
+    public int Valuations;
+    public double GetShareWorth(bool includeStocks) { Valuations++; return Money / Shares; }
     public bool CanOwnStock(Company buyer) { return buyer.GetCompanyShares(this) == 0; }
     public bool TradeStock(Company buyer, uint shares, SDateTime time, double? offer, NewStock block)
     {

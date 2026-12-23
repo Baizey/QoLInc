@@ -69,6 +69,7 @@ namespace QoLInc
         private readonly Queue<uint> queue = new Queue<uint>();
         private Dictionary<uint, Briefing> briefs;
         private Meeting meeting;
+        private readonly List<uint> activeIds = new List<uint>(CodexHttp.ConcurrentExecutives);
         private readonly List<uint> unfinished = new List<uint>();
 
         public BoardSession(RivalCouncil council, Func<CompleteTurn> connect, BoardJournal journal)
@@ -128,7 +129,10 @@ namespace QoLInc
             council.Begin(game, now);
             if (council.Pending == null) return;
             if (meeting == null) Snapshot();
-            foreach (uint id in new List<uint>(active.Keys))
+            // Finish removes entries as we go. Reuse the key buffer across frames.
+            activeIds.Clear();
+            activeIds.AddRange(active.Keys);
+            foreach (uint id in activeIds)
             {
                 Turn turn = active[id];
                 bool done = turn.Done;

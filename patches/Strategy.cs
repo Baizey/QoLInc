@@ -85,6 +85,7 @@ namespace QoLInc.Patches
                     string prefix = method.DeclaringType == typeof(StockButton) ? "StockOrder" : "SellBlock";
                     harmony.Patch(method, new HarmonyMethod(typeof(Strategy), prefix));
                 }
+                OptimizeActorScan();
                 routeOrder = route;
                 participates = participant;
                 controls = policy;

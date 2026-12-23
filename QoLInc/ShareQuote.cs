@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace QoLInc
 {
@@ -17,7 +18,8 @@ namespace QoLInc
         private readonly uint issued, held;
         private readonly Executive purchaser, seller;
 
-        public ShareQuote(GameSettings game, object session, SDateTime now, Company buyer, NewStock block, double price)
+        public ShareQuote(GameSettings game, object session, SDateTime now, Company buyer, NewStock block, double price,
+            Dictionary<Company, Executive> leads)
         {
             this.game = game;
             this.session = session;
@@ -29,9 +31,9 @@ namespace QoLInc
             Price = price;
             held = block.Shares;
             issued = Issuer.Shares;
-            if (buyer != game.MyCompany) purchaser = new Executive((SimulatedCompany)buyer, game.simulation);
+            if (buyer != game.MyCompany) purchaser = leads[buyer];
             Private = Holder == game.simulation.PrivateInvestors;
-            if (!Private && Holder != game.MyCompany) seller = new Executive((SimulatedCompany)Holder, game.simulation);
+            if (!Private && Holder != game.MyCompany) seller = leads[Holder];
             if (!(price > 0) || Double.IsInfinity(price)) return;
             double capacity = Math.Min(Room(now), UInt32.MaxValue / price);
             if (purchaser != null) capacity = Math.Min(capacity, Budget() / price);

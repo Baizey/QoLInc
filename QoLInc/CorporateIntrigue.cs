@@ -138,7 +138,7 @@ namespace QoLInc
                 if (tool != null || board != null) Detach();
                 return;
             }
-            account.Update(Application.OpenURL);
+            if (account.Busy) account.Update(Application.OpenURL);
             Advance();
             if (offers != null && offers.Visible()) offers.Update();
             else offers = null;

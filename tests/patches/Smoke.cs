@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.Serialization;
 
 // No Unity player, saves, real participants or network. Exercise the installed
@@ -34,6 +35,7 @@ class Smoke
         Type harmony = Find("0Harmony").GetType("HarmonyLib.Harmony");
         MethodInfo get = harmony.GetMethod("GetPatchInfo");
         MethodInfo[] targets = {
+            typeof(ActorManager).GetMethod("DoUpdate", Instance),
             typeof(SimulatedCompany).GetMethod("Simulate", Instance),
             typeof(SimulatedCompany).GetMethod("SimulateTechResearch", Instance),
             typeof(SimulatedCompany).GetMethod("Marketing", Instance),
@@ -56,6 +58,29 @@ class Smoke
                 (IEnumerable<string>)info.GetType().GetProperty("Owners").GetValue(info, null);
             Check(owners.Contains("Baizey.QoLInc.CorporateIntrigue") == active, method + " active=" + active);
         }
+    }
+
+    // Inspect the actual composed native body without statically linking Harmony
+    // (the mod must still be discoverable before it loads its resources).
+    static void CheckActorGuards(bool active)
+    {
+        Type processor = Find("0Harmony").GetType("HarmonyLib.PatchProcessor");
+        MethodInfo read = processor.GetMethod("GetCurrentInstructions", new[] { typeof(MethodBase), typeof(int), typeof(ILGenerator) });
+        var method = typeof(ActorManager).GetMethod("DoUpdate", Instance);
+        var code = (System.Collections.IList)read.Invoke(null, new object[] { method, Int32.MaxValue, null });
+        Type instruction = code[0].GetType();
+        FieldInfo op = instruction.GetField("opcode"), operand = instruction.GetField("operand");
+        int guards = 0;
+        for (int i = 2; i < code.Count; i++)
+        {
+            ConstructorInfo ctor = operand.GetValue(code[i]) as ConstructorInfo;
+            if (ctor == null || ctor.DeclaringType.DeclaringType != typeof(ActorManager) ||
+                ctor.DeclaringType.GetField("actor", Instance) == null) continue;
+            if ((OpCode)op.GetValue(code[i - 1]) == OpCodes.Brtrue_S &&
+                (OpCode)op.GetValue(code[i - 2]) == OpCodes.Ldloc_S &&
+                Equals(operand.GetValue(code[i - 2]), operand.GetValue(code[i + 1]))) guards++;
+        }
+        Check(guards == (active ? 2 : 0), "Missing or lingering actor allocation guards");
     }
 
     static Action OldConfirmation(NewStock stock, Company player)
@@ -179,6 +204,38 @@ class Smoke
         Check(((List<string>)Invoke(desk, "Recent", holder)).Single().Contains("12,345"), "Trade history round trip");
     }
 
+    static Actor Commuter()
+    {
+        Actor actor = Blank<Actor>();
+        typeof(Writeable).GetField("_isGOActive", Instance).SetValue(actor, true);
+        typeof(Actor).GetField("_employee", Instance).SetValue(actor, Blank<Employee>());
+        return actor;
+    }
+
+    static void CheckRoster()
+    {
+        UnityEngine.Debug.unityLogger.logEnabled = false;
+        ActorManager manager = new ActorManager();
+        TimeOfDay.Instance = Blank<TimeOfDay>();
+        RoadManager.Instance = Blank<RoadManager>();
+        CarScript car = Blank<CarScript>();
+        CarSpawn seat = Blank<CarSpawn>();
+        car.SpawnPoints = new[] { seat };
+        RoadManager.Instance.Cars = new List<CarScript> { car };
+        Actor first = Commuter(), second = Commuter(), third = Commuter(), fourth = Commuter();
+        seat.Occupants = new HashSet<Actor> { first, fourth };
+        manager.Actors.OnChange = manager.Staff.OnChange = null;
+        manager.Actors.Add(first);
+        manager.Actors.Add(second);
+        manager.Staff.Add(third);
+        manager.Staff.Add(fourth);
+        manager.DoUpdate();
+        Check(!manager.GetArriveTime(first).HasValue && manager.GetArriveTime(second).HasValue &&
+            manager.GetArriveTime(third).HasValue && !manager.GetArriveTime(fourth).HasValue, "Car occupancy changed");
+        RoadManager.Instance = null;
+        TimeOfDay.Instance = null;
+    }
+
     static int Main(string[] args)
     {
         try
@@ -224,10 +281,13 @@ class Smoke
                 Console.WriteLine("Passed: refused conflicting Harmony before patching.");
                 return 0;
             }
+            CheckRoster();
             for (int cycle = 0; cycle < 2; cycle++)
             {
                 Action stop = (Action)attach.Invoke(null, callbacks);
                 CheckPatches(true);
+                CheckActorGuards(true);
+                CheckRoster();
                 try { attach.Invoke(null, callbacks); throw new Exception("Double activation"); }
                 catch (TargetInvocationException e) { Check(e.InnerException is InvalidOperationException, "Wrong failure"); }
                 Check(!(bool)Gate("Autonomous", firm) && firm.Autonomous, "Changed saved autonomy");
@@ -257,13 +317,15 @@ class Smoke
                 authorized = true;
                 stop();
                 CheckPatches(false);
+                CheckActorGuards(false);
+                CheckRoster();
                 Check((bool)Gate("StockOrder", block, 2u) && Gate("AutoBuyer", other, block) == other,
                     "Market callbacks survived Stop");
                 Market(false);
                 Check((bool)Gate("Autonomous", firm) && (int)Gate("OwnCount", 4, firm) == 4 &&
                     (bool)Gate("Accumulate", other, firm), "Control survived Stop");
             }
-            Console.WriteLine("Passed: bundled Mono discovery, startup binding, strategy guards, stock UI, negotiated/private/compulsory transfers, saved outcomes, real research and two patch cycles.");
+            Console.WriteLine("Passed: bundled Mono discovery, startup binding, actor allocations and car occupancy, strategy guards, stock UI, negotiated/private/compulsory transfers, saved outcomes, real research and two patch cycles.");
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }

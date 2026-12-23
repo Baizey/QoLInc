@@ -27,9 +27,14 @@ namespace QoLInc
 
         public void Write(StringBuilder output, List<ShareTarget> targets)
         {
+            Write(output, targets, quote.Price);
+        }
+
+        public void Write(StringBuilder output, List<ShareTarget> targets, double marketPrice)
+        {
             targets.Add(this);
             Company issuer = quote.Issuer;
-            string price = (offer == null ? quote.Price : issuer.GetShareWorth(true)).ToString("R", CultureInfo.InvariantCulture);
+            string price = marketPrice.ToString("R", CultureInfo.InvariantCulture);
             double owned = issuer == actor ? issuer.GetShare() : issuer.GetCompanyShares(actor);
             if (side == "buy")
                 Meeting.Row(output, "quote", targets.Count, actor.ID, Meeting.Encode(issuer.Name), Meeting.Encode(quote.Holder.Name),

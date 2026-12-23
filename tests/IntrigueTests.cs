@@ -451,6 +451,7 @@ partial class IntrigueTests
         new IntrigueTests().Reject();
         new IntrigueTests().Stocks();
         new IntrigueTests().PlayerShares();
+        new IntrigueTests().MarketSnapshot();
         new IntrigueTests().ShareAuthority();
         new IntrigueTests().ShareSales();
         new IntrigueTests().FirstPosition();
