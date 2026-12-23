@@ -194,7 +194,9 @@ namespace QoLInc
                 records[company.ID] = record;
             }
             order.Status = order.Kind == "error" ? "error" : action == null ? "rejected" : order.Kind == "hold" ? "held" : "applied";
-            order.Result = order.Kind == "error" ? "Deferred" : action ?? "Rejected · unavailable or changed";
+            DevelopmentOrder development = order.Instruction as DevelopmentOrder;
+            string reason = development == null ? null : development.Rejection;
+            order.Result = order.Kind == "error" ? "Deferred" : action ?? ("Rejected · " + (reason ?? "unavailable or changed"));
             History.Insert(0, (now.Month + 1).ToString("00") + "/" + now.RealYear + "    " + company.Name + " · " +
                 actor.Lead.FullName + " · " + order.Result + "\n" + order.Note);
         }

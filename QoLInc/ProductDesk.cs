@@ -68,13 +68,20 @@ namespace QoLInc
         private readonly Dictionary<SoftwareCategory, List<SoftwareProduct>> markets =
             new Dictionary<SoftwareCategory, List<SoftwareProduct>>();
 
+        // ChooseOS and ChooseNeeds use the full active catalog, not just public
+        // releases in the sales report. In-house tools can serve their owner.
+        private readonly Dictionary<string, List<SoftwareProduct>> catalog = new Dictionary<string, List<SoftwareProduct>>();
+
         public ProductDesk(MarketSimulation market)
         {
             foreach (SoftwareProduct product in market.GetAllProducts(false))
             {
-                if (product == null || product.Type == null || product.Type == market.DigitalDistSoft || product.Category == null ||
-                    product.Archived || product.IsMock || product.InHouse || product.DevCompany == null) continue;
+                if (product == null || product.Type == null || product.Type.Name == null || product.Category == null || product.Archived) continue;
                 List<SoftwareProduct> releases;
+                if (!catalog.TryGetValue(product.Type.Name, out releases))
+                    catalog.Add(product.Type.Name, releases = new List<SoftwareProduct>());
+                releases.Add(product);
+                if (product.Type == market.DigitalDistSoft || product.IsMock || product.InHouse || product.DevCompany == null) continue;
                 if (!markets.TryGetValue(product.Category, out releases))
                     markets.Add(product.Category, releases = new List<SoftwareProduct>());
                 releases.Add(product);
@@ -120,7 +127,7 @@ namespace QoLInc
                     string label = Label(type, category);
                     bool relevant = company.CompatibleSoftware(type.Name, category.Name);
                     DevelopmentOrder entry = new DevelopmentOrder(company, type, category, null);
-                    bool canDevelop = relevant && entry.Available(market, now);
+                    bool canDevelop = relevant && entry.Available(market, now) && entry.Feasible(market, now, catalog);
                     if (canDevelop) Offer(output, entry, label, "");
                     SoftwareProduct leader = null;
                     long users = 0;
