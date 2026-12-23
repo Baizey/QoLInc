@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Text;
 using System.Threading;
 using Map = System.Collections.Generic.Dictionary<string, object>;
@@ -62,6 +63,28 @@ namespace QoLInc
             return Json.Obj("type", "function_call", "id", "fc_" + id, "call_id", id, "name", name, "arguments", args);
         }
 
+        private static void Pool()
+        {
+            // Inspect configuration only. No DNS, sockets, credentials or provider requests.
+            int global = ServicePointManager.DefaultConnectionLimit;
+            HttpWebRequest api = (HttpWebRequest)WebRequest.Create(CodexHttp.Responses);
+            HttpWebRequest auth = (HttpWebRequest)WebRequest.Create("https://auth.openai.com/oauth/token");
+            api.Proxy = auth.Proxy = null;
+            int prior = api.ServicePoint.ConnectionLimit, authLimit = auth.ServicePoint.ConnectionLimit;
+            try
+            {
+                api.ServicePoint.ConnectionLimit = 2;
+                CodexHttp.ConfigurePool(api);
+                Check(api.ServicePoint.ConnectionLimit == 12, "Executive pool throttled by per-host default");
+                api.ServicePoint.ConnectionLimit = 24;
+                CodexHttp.ConfigurePool(api);
+                CodexHttp.ConfigurePool(auth);
+                Check(api.ServicePoint.ConnectionLimit == 24 && auth.ServicePoint.ConnectionLimit == authLimit &&
+                    ServicePointManager.DefaultConnectionLimit == global, "Changed unrelated or larger connection limits");
+            }
+            finally { api.ServicePoint.ConnectionLimit = prior; }
+        }
+
         private static void Continuation()
         {
             Map first = Call("a", "inspect_stores", "{}");
@@ -88,7 +111,7 @@ namespace QoLInc
             Map body = (Map)Json.Read(Json.Write(CodexApi.Request("rules", input, tools)));
             Check((string)body["model"] == "gpt-6-luna" && (bool)body["stream"] && !(bool)body["store"] &&
                 (string)body["tool_choice"] == "required" && (bool)body["parallel_tool_calls"] && !body.ContainsKey("max_output_tokens") &&
-                Json.Text((Map)body["text"], "verbosity") == "low" && Json.Text((Map)body["reasoning"], "effort") == "none" &&
+                Json.Text((Map)body["text"], "verbosity") == "low" && Json.Text((Map)body["reasoning"], "effort") == "low" &&
                 Json.Text((Map)body["reasoning"], "summary") == "auto" && (string)((List<object>)body["include"])[0] == "reasoning.encrypted_content",
                 "Wrong Luna parameters");
             List<object> items = (List<object>)body["input"];
@@ -126,6 +149,7 @@ namespace QoLInc
         public static void Run()
         {
             Headers();
+            Pool();
             Continuation();
             Streams();
         }

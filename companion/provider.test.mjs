@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import { createModels } from "@earendil-works/pi-ai";
-import { connect, modelIds } from "./provider.mjs";
+import { connect, executiveOptions, modelIds } from "./provider.mjs";
 import { decide } from "./executive.mjs";
 
 test("lists only Pi's bundled openai-codex chat models offline", () => {
@@ -40,11 +40,12 @@ test("Pi converts the briefing and game-only tools into a Luna subscription requ
   const model = models.getModel(provider.id, "gpt-6-luna");
   let body;
   const intercept = context => models.completeSimple(model, context, {
-    transport: "sse", maxRetries: 0, fetch: () => { throw new Error("offline"); },
+    ...executiveOptions, fetch: () => { throw new Error("offline"); },
     onPayload(payload) { body = payload; throw new Error("captured"); },
   });
   await assert.rejects(decide({ month: "01/1990", stores: [], quotes: [] }, { id: 2, cut: 1500 }, intercept), /Provider request failed/);
   assert.equal(body.model, "gpt-6-luna");
+  assert.equal(body.reasoning.effort, "low");
   assert.equal(body.store, false);
   assert(body.input.some(item => item.role === "developer"));
   const tools = body.input.find(item => item.type === "additional_tools").tools;
@@ -69,6 +70,7 @@ test("Pi converts the briefing and game-only tools into a Luna subscription requ
     })),
   };
   await assert.rejects(decide(meeting, { id: 2, cut: null }, consult), /Provider request failed/);
+  assert.equal(body.reasoning.effort, "low");
   const unlocked = body.input.find(item => item.type === "additional_tools").tools;
   assert.deepEqual(unlocked.map(tool => tool.name).sort(), [
     "appoint", "buy", "delay", "develop", "hold", "inspect_operations", "inspect_portfolio", "inspect_stores",

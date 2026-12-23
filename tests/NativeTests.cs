@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using QoLInc;
 using Map = System.Collections.Generic.Dictionary<string, object>;
@@ -111,19 +112,21 @@ partial class IntrigueTests
 
     public void NativeQueue()
     {
-        // Six completed, six in flight and one waiting. None of the first
-        // six should get two turns while the last seven are still waiting.
-        for (uint id = 2; id < 15; id++) Rival(id, 20);
+        // One finishes while eleven are still busy. The thirteenth must
+        // start immediately; the fourteenth gets priority after rollover.
+        const int slots = CodexHttp.ConcurrentExecutives;
+        for (uint id = 2; id < slots + 4; id++) Rival(id, 20);
         council.AddAll(game);
         council.Start(game, Date(0));
         Meeting first = council.Pending;
-        int started = 0, waiting = 0, next = 0, repeated = 0;
+        int started = 0, waiting = 0, next = 0, repeated = 0, promoted = 0;
+        uint queued = first.Participants.Last();
         CompleteTurn answer = delegate(string prompt, List<object> input, List<object> tools, CancellationToken cancel) {
             Map opening = (Map)Json.Read((string)((Map)input[0])["content"]);
             uint id = (uint)(long)((Map)opening["actor"])["id"];
             if ((string)opening["month"] == "01/1990")
             {
-                if (Interlocked.Increment(ref started) > 6)
+                if (Interlocked.Increment(ref started) > 1)
                 {
                     Interlocked.Increment(ref waiting);
                     cancel.WaitHandle.WaitOne(9000);
@@ -132,6 +135,7 @@ partial class IntrigueTests
             else
             {
                 if (first.Completed.ContainsKey(id)) Interlocked.Increment(ref repeated);
+                if (id == queued) Interlocked.Increment(ref promoted);
                 Interlocked.Increment(ref next);
                 cancel.WaitHandle.WaitOne(9000);
             }
@@ -140,11 +144,12 @@ partial class IntrigueTests
         BoardSession session = new BoardSession(council, delegate { return answer; }, null);
         try
         {
-            NativeTests.Until(delegate { session.Update(game, Date(0)); return waiting >= 6; });
-            Check(started == 12 && first.Completed.Count == 6, "Exceeded worker budget");
+            NativeTests.Until(delegate { session.Update(game, Date(0)); return waiting >= slots; });
+            Check(started == slots + 1 && first.Completed.Count == 1, "Failed to refill one free slot or exceeded pool size");
             session.Update(game, Date(1));
-            NativeTests.Until(delegate { session.Update(game, Date(1)); return next >= 6; });
-            Check(repeated == 0 && next == 6 && council.History.Count == 6, "Queued and interrupted leaders lost priority");
+            NativeTests.Until(delegate { session.Update(game, Date(1)); return next >= slots; });
+            Check(repeated == 0 && promoted == 1 && next == slots && council.History.Count == 1,
+                "Queued and interrupted leaders lost priority");
         }
         finally { session.Stop(game, "Test"); }
     }

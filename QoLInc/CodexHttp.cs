@@ -20,6 +20,19 @@ namespace QoLInc
 
     internal static class CodexHttp
     {
+        public const int ConcurrentExecutives = 12;
+        public const string Responses = "https://chatgpt.com/backend-api/codex/responses";
+
+        internal static void ConfigurePool(HttpWebRequest request)
+        {
+            // Mono defaults to two connections per host. Never change the game-wide
+            // default, the OAuth host, a shared proxy, or a higher existing limit.
+            if (request.RequestUri.AbsoluteUri != Responses) return;
+            ServicePoint pool = request.ServicePoint;
+            if (pool.Address.Authority == request.RequestUri.Authority && pool.ConnectionLimit < ConcurrentExecutives)
+                pool.ConnectionLimit = ConcurrentExecutives;
+        }
+
         private static CodexFault Failure(int status)
         {
             string reason = status == 401 ? "Sign in again" : status == 403 ? "ChatGPT access denied" :
@@ -30,9 +43,10 @@ namespace QoLInc
         public static string Post(string url, string contentType, string body, Map headers, CancellationToken cancel)
         {
             cancel.ThrowIfCancellationRequested();
-            if (url != "https://auth.openai.com/oauth/token" && url != "https://chatgpt.com/backend-api/codex/responses")
+            if (url != "https://auth.openai.com/oauth/token" && url != Responses)
                 throw new CodexFault("Invalid ChatGPT endpoint");
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            ConfigurePool(request);
             request.Method = "POST";
             request.AllowAutoRedirect = false;
             request.Timeout = Timeout.Infinite;

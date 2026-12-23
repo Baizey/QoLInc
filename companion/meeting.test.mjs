@@ -31,7 +31,7 @@ function reply(...content) {
   return { role: "assistant", stopReason: "toolUse", content };
 }
 
-test("a full roster runs six at once and replays every receipt in original order", async () => {
+test("a full roster runs twelve at once and replays every receipt in original order", async () => {
   const ids = Array.from({ length: 25 }, (_, i) => i + 1);
   const { snapshot } = meeting(...ids.slice(1).map(actor));
   let busy = 0, peak = 0;
@@ -45,7 +45,7 @@ test("a full roster runs six at once and replays every receipt in original order
     busy--;
     return reply(call("hold", { ...plan, note: "Decision " + who }));
   }, undefined, true);
-  assert.equal(peak, 6);
+  assert.equal(peak, 12);
   assert.notDeepEqual(finished, ids);
   assert.equal(result.failed, false);
   assert.deepEqual(result.turns.map(t => t.briefing.actor.id), ids);
@@ -72,10 +72,10 @@ test("stop cancels the active roster without starting queued executives or retur
   const stop = new AbortController();
   let calls = 0;
   const result = await convene(snapshot, async () => {
-    if (++calls === 6) stop.abort();
+    if (++calls === 12) stop.abort();
     return reply(call("hold", { ...plan, note: "Stop" }));
   }, stop.signal, true);
-  assert.equal(calls, 6);
+  assert.equal(calls, 12);
   assert.equal(result, null);
 });
 

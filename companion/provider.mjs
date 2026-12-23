@@ -4,6 +4,10 @@ import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-code
 
 const codex = openaiCodexProvider();
 
+export const executiveOptions = Object.freeze({
+  reasoning: "low", maxTokens: 1024, maxRetries: 0, transport: "sse", toolChoice: "required",
+});
+
 export function modelIds() {
   return codex.getModels().map(model => model.id);
 }
@@ -39,7 +43,7 @@ export async function connect(modelId, loginSignal) {
     },
   }, { agentName: "qolinc" });
   return async (context, signal) => models.completeSimple(model, context, {
-    signal, maxTokens: 1024, maxRetries: 0, transport: "sse", toolChoice: "required",
+    ...executiveOptions, signal,
     headers: { originator: "qolinc" },
   });
 }
