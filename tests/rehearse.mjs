@@ -61,9 +61,9 @@ async function verify(record, ids, model) {
   }
   for (const [i, id] of ids.entries()) {
     const proposals = events[2 * i], receipt = events[2 * i + 1];
-    assert.deepEqual([proposals.version, proposals.event, proposals.meetingId, proposals.source, proposals.model],
-      [1, "proposals", id, "rehearsal", model]);
-    assert.deepEqual([receipt.version, receipt.event, receipt.meetingId], [1, "receipt", id]);
+    assert.deepEqual([proposals.event, proposals.meetingId, proposals.source, proposals.model],
+      ["proposals", id, "rehearsal", model]);
+    assert.deepEqual([receipt.event, receipt.meetingId], ["receipt", id]);
     const [shop, studio] = byActor(proposals.turns, turn => turn.briefing.actor.id);
     const [fee, product] = byActor(receipt.results, result => result.actorId);
     assert.deepEqual([shop.order.kind, fee.status], i === 0 ? ["cut", "applied"] :

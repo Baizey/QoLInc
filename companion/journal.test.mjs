@@ -58,8 +58,8 @@ test("exclusive private JSONL records only game fields, with a durable proposals
   const lines = (await readFile(path, "utf8")).split("\n");
   assert.equal(lines.pop(), "");
   assert.deepEqual(lines.map(line => JSON.parse(line)), [
-    { version: 1, event: "proposals", meetingId: first, source: "game", model, turns: [turn(1)] },
-    { version: 1, event: "receipt", meetingId: first, results: [result(1)] },
+    { event: "proposals", meetingId: first, source: "game", model, turns: [turn(1)] },
+    { event: "receipt", meetingId: first, results: [result(1)] },
   ]);
 });
 
@@ -76,7 +76,7 @@ test("streamed replay handles a large multi-chunk event and rejects invalid UTF-
   const data = await readFile(path);
   data[data.indexOf("東")] = 0xff;
   await writeFile(path, data);
-  assert.match(replay(path, 1), /valid v1 journal/);
+  assert.match(replay(path, 1), /valid journal/);
 });
 
 test("pairs receipts and later observations by actor, not array order or temporary target", async t => {
@@ -157,7 +157,7 @@ test("rejects malformed, stale, duplicate or unpaired receipts before printing a
     [receipt], [batch, receipt, receipt], [batch, next, receipt], [batch, receipt, batch],
     [batch, receipt, { ...next, source: "rehearsal" }], [batch, receipt, { ...next, model: "other" }],
     [{ ...batch, turns: [turn(1), { ...turn(2), order: null }] }, receipt],
-    [{ ...batch, turns: [turn(1), turn(1)] }, receipt], [batch, { ...receipt, version: 2 }],
+    [{ ...batch, turns: [turn(1), turn(1)] }, receipt],
     [batch, { ...receipt, results: [result(1)] }], [batch, { ...receipt, meetingId: second }],
     ...[result(1), result(3), result(2, "unknown"), result(2, "held"), result(2, "skipped"), result(2, "applied", null),
       { ...result(2), detail: 10 }].map(bad => [batch, { ...receipt, results: [result(1), bad] }]),

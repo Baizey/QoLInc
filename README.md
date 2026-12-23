@@ -2,29 +2,33 @@
 
 Experimental single-player code mod. Split a team into three shifts, plan staff coverage by room group, compare releases with competitors, automate bug-fix updates or give rival companies executive personalities. Each feature is opt-in.
 
-**Status:** source compiles against Steam build 24837201. Queue tests use a simulation, not a running game. The in-game UI, save round trip, Workshop loader and actual employee attendance still need playtesting. Use a copy of a save.
+**Status:** Local Linux x86-64 DLL for Steam build 24837201. The game asks for **full access**. Review the code before approving: this permission is broader than networking and credential storage. The new in-game integration has offline coverage; use a copy of a save for playtesting.
 
 ## Try it
 
-1. Close the game. Copy **only the inner [QoLInc](QoLInc/) folder** into the game's `DLLMods` folder. The game recursively compiles source files; do not copy the repository root or tests.
-2. Start the game, review the source prompt and enable **QoLInc** in Options → Mods.
+1. Close the game. With a .NET SDK installed, run the following from the repository root for the standard Linux Steam installation (PowerShell):
+
+   ```powershell
+   $dir = "$HOME/.local/share/Steam/steamapps/common/Software Inc/DLLMods/QoLInc"; bash check.sh --build && New-Item -Force -ItemType Directory $dir && Copy-Item ./build/QoLInc.dll $dir
+   ```
+
+   Only the locally built DLL belongs in the install. Existing source installs can keep their previous source and cache: this game loads the DLL first. To roll back, close the game and move the DLL out of the mod folder. Keep game assemblies, settings and saves private.
+2. Start the game, review the DLL approval prompt and enable **QoLInc** in Options → Mods.
 3. In **Manage Teams**, check **Shifts** after **Departure** for any eight-hour team. Hover over the checkbox to see hours and roster counts. No row selection is required. Uncheck it to return to a single schedule.
 4. In **Manage Staff**, click **Coverage** beside **Schedule**. In narrow windows it appears one row lower, opposite **Permanent**. Select anyone you want to protect before opening the planner.
 5. In **Your releases**, start support for a product and check **Auto patch** beside its name. Assign teams that can both handle tickets and program fixes.
 6. Open **Development → Product Manager** or search for **Product Manager** in the game. This is a separate window. My Releases and All Releases can stay open.
-7. **Development → Corporate Intrigue** shows rival executives. Optional [Codex setup](#corporate-intrigue-experimental) below. Other features work without the companion.
-
-For a standard Linux Steam installation, from this checkout:
-
-```bash
-game="$HOME/.local/share/Steam/steamapps/common/Software Inc"
-mkdir -p "$game/DLLMods/QoLInc"
-# MarketTool.cs replaced ProductManager.cs. Remove only the obsolete source when upgrading.
-rm -f "$game/DLLMods/QoLInc/ProductManager.cs"
-cp QoLInc/*.cs "$game/DLLMods/QoLInc/"
-```
+7. **Development → Corporate Intrigue** shows rival executives. All other features work without signing in.
 
 ## Corporate Intrigue (experimental)
+
+### Connect your ChatGPT plan
+
+1. Press **Sign in**. Complete ChatGPT authorization in your browser and return to the game. If the tab doesn't open, use **Copy link**. The browser callback uses localhost port 1455. No terminal, companion, API key or Codex CLI is needed.
+2. The mod stores only its own rotating OAuth refresh token in the Linux desktop keyring via libsecret (Secret Service, e.g. KWallet). Unlock the keyring if prompted. **Session only** means the keyring could not save the login. No browser cookies or Pi credentials are read. **Sign out** removes this mod's login; it doesn't sign you out of the website. Stop meetings before signing out. Sign out before uninstalling to remove the credential.
+3. Choose companies, then **Start Codex → Confirm**. Confirmation authorizes monthly use of `gpt-6-luna` on your ChatGPT plan until **Stop Codex**, leaving the sandbox or reloading. The first meeting starts immediately unless a decision was already processed this month. Check **Activity** for results. Closing the window keeps meetings running. Stopping cannot recall a request already sent or undo a completed decision. Loading a save never authorizes inference.
+
+The game runs up to six executives concurrently. Each starts with an actionable overview; specialty reports expand its options. Three responses is guidance. There is no elapsed-time or call-count cutoff for an executive. Pausing the game leaves time to deliberate. Valid orders take effect independently; a failed executive can continue next month. At rollover, queued and interrupted executives get priority. Unfinished research resumes with fresh data for the reports already read, never old orders, targets or private reasoning. Long public minutes and plan fields are shortened locally.
 
 In a single-player sandbox with simulated companies, choose any eligible rivals. Companies with open stores appear first, then other companies. Each group is sorted by cash, highest first. **Add all** selects every eligible rival across all pages at that moment. Click a selected row’s button to exclude it, or **Clear** to start over. Newly eligible rivals and replacement leads never join automatically.
 
@@ -34,60 +38,31 @@ Each selected executive gets its own Codex conversation, the current lead design
 
 The game supplies the last attempted result and the last six applied actions with dates. Waiting does not push a project or investment out of that history. A rejected order leaves the plan and treasury baseline intact. A queued project still needs to enter production and launch. The model reviews evidence and chooses whether to stay the course; the mod never automatically repeats a move.
 
-- **Research markets:** Compare category recognition, active users, leading products and prices. The executive can commission a new IP or a sequel in an unlocked software market the company supports. It must read the available opportunities first.
+- **Research markets:** Compare category recognition, active users, leading products and prices. The executive can commission a new IP or a sequel in an unlocked software market the company supports. Only opportunities shown in its overview or report are actionable.
 - **Inspect portfolio:** Review the company's releases, lifetime units, active users, current projects and expected dates. The executive can change an eligible product's price by up to 20% within 50–150% of its original price. Subscriptions, hardware, traded IP and published deals are excluded from repricing.
 - **Inspect stores and investments:** Compare fees, change the company's own store fee, inspect eligible minority stakes and buy shares from a quote seen this meeting. The executive can also hold and explain why. Its next briefing includes the change in cash since its previous successful turn, including transfers and other spending.
 
-**Inspect operations** unlocks additional decisions for that executive:
+**Operations** in the overview and full report include:
 
 - **Accounts:** Compare signed categories from the last two closed months, including sales, salaries, bills, marketing, investments, loans and transfers. Balance is closing cash. Deals can include funding or IP sales. Salaries include development and research; bills can include taxes. These are net category amounts, not a profit calculation. Missing months are unavailable.
 - **Release or delay:** Request launch on the next simulation tick after at least one calendar month boundary, or add 1–3 months to the schedule. The game still charges expenses and penalizes incomplete work. Queued projects, hardware, internal software, stores, work deals and projects flagged for printing are protected. A past printing offer can keep that flag set.
 - **Promote:** Buy a one-off campaign for an eligible self-published release. Spending is capped at the remaining marketing target, 10% of cash and $1 million. The company pays, the product records the expense and the simulation processes awareness. Active outsourced marketing work is excluded.
 - **Research:** On the first day of a month, select an unlocked specialty from the company's software types. Starting a different field discards ongoing research progress. Patent work cannot be replaced. The report estimates monthly research wages. The game handles payroll, completion and any patent application.
-- **Appoint:** Rival staffing is modeled through payroll and capacity. The only individual hire is a new lead designer. Between projects, an eligible executive may step down for a qualified, more creative free agent. The signing and a month's salary must fit within 10% of cash. No player bids, protected severance contracts or poaching. A leadership change ends the session and requires fresh selection and confirmation.
+- **Appoint:** Rival staffing is modeled through payroll and capacity. The only individual hire is a new lead designer. Between projects, an eligible executive may step down for a qualified, more creative free agent. The signing and a month's salary must fit within 10% of cash. No player bids, protected severance contracts or poaching. A leadership change removes only that executive. A replacement needs fresh selection and confirmation.
 
 A development order uses the game's own project queue. Newly founded studios handle their first launch themselves. Designer-owned sequels require the original designer to remain in charge. The order uses existing research and respects the company's framework policy. It needs an empty queue, no current project in that category and valid platforms, technology and dependencies. Some opportunities can fail those checks at execution. The game generates features, name, launch price and quality. New IP uses outright sales; sequels retain the predecessor's billing model. Premarketing immediately costs up to 10% of company cash. Production starts as capacity opens, with native expenses and scheduling. Projects remain in the save when you stop Codex.
 
-### Rehearse and review decisions
-
-From the repository root, exercise two synthetic companies over 1–12 meetings. This uses the regular Node mailbox, executive tools, C# validation and plan memory with scripted model replies and a small simulated economy. It requires the same installed game assemblies and .NET SDK as `check.sh`, plus Node 22.19+. The game can stay open. No sign-in, provider request, real save or installed mod directory is used.
-
-```bash
-bash check.sh --rehearse --rounds 12 --record "$HOME/boardroom-test.jsonl"
-node companion/replay.mjs "$HOME/boardroom-test.jsonl"
-```
-
-The scripted run defaults to three months. Run at least four to see the stale fee proposal, price change, advertising and research. Without `--record` its test file is temporary.
-
-For a **live ChatGPT trial on synthetic companies**, install the companion dependencies below, then explicitly run `bash check.sh --rehearse --live-model gpt-6-luna --rounds 1 --record "$HOME/boardroom-live.jsonl"` from the repository root. This uses your plan immediately after login (one month by default; two executives aim for three calls each, with a combined worst case of 24 per month). There is no in-game confirmation in this mode. It tests decision-making, not Unity, real development speed, sales or research completion.
-
-### Connect your ChatGPT plan
-
-Use a **duplicate save** and a local source install. Update the mod and companion together; planning changes the meeting format. Start the game with QoLInc enabled at least once. From the repository root, use Node 22.19+ and npm outside the game directory:
-
-```bash
-cd companion
-npm ci --ignore-scripts
-node index.mjs --models
-node index.mjs --game "$HOME/.local/share/Steam/steamapps/common/Software Inc" --model gpt-6-luna --rounds 1
-```
-
-1. Open the link printed by the companion and sign in with ChatGPT. This uses Pi AI's `openai-codex` OAuth provider directly. No Codex CLI, Pi account files, or API key. The login lives in memory until the companion exits. The model list is the packaged catalog; actual access and usage limits depend on your plan. Pick an explicit ID; no automatic substitution.
-2. Wait for **Ready**, then open **Development → Corporate Intrigue**. Choose rivals individually or use **Add all**. Check the selected count before **Start Codex → Confirm**. Keep the game paused while testing a large roster; advancing to a new month expires pending orders. Check **Activity** for the order and the executive's explanation.
-3. The first meeting starts immediately unless a meeting already ran this month. Subsequent meetings occur monthly, even with the window closed. One meeting per launch by default; `--rounds` accepts 1–12. Each executive is asked to finish in three model responses or fewer, including one final action. Further investigation is allowed. A runaway executive stops after 12 calls with no fallback action. Up to six executives run at a time; each has 110 seconds once its turn starts. Plan usage scales with the whole selection. All orders are returned together; the game validates the full batch before execution. If the encoded briefing exceeds 8 MiB, choose fewer rivals. A failed turn stops further meetings; other valid decisions in that batch can still take effect. Check Activity for individual outcomes. The companion identifies failed companies and reports a fixed reason where available. With recording, it summarizes confirmed outcomes after the game acknowledges the batch.
-4. **Stop Codex** cancels pending game actions; Ctrl+C exits the companion. Already sent requests may count toward your plan. A lost connection or expired meeting never triggers a fallback move. Loading a save requires fresh selection and confirmation.
-
 ### Optional decision journal
 
-For the installed game, add `--record "$HOME/boardroom-game.jsonl"` to the companion command. Look for **local log** at in-game confirmation. Recording is off by default. Choose a new file each run. Logs contain private game data in plaintext (created with mode `0600` on Linux); keep them outside the mod and delete them when done. Stopping or rewinding a save does not erase the file.
+Before confirming, turn **Record** on to create private plaintext logs in `~/Documents/QoLInc/` (Linux mode `0600`). Recording defaults off. Files rotate every twelve meetings. Each closed meeting records gameplay briefings, consulted reports, supporting offers, public decisions and their game results. Interrupted actors without a result are skipped. Model call counts are attempts, not billing data. No credentials, private reasoning or raw model output are included. Stopping or rewinding does not delete logs.
 
-`node companion/replay.mjs FILE` works offline. Each JSONL proposal batch contains the model ID, meeting ID, each executive’s briefing, model call attempts (not billing data), a failure code if applicable, the reports requested, public rationale, proposed plan changes and order. The matching game receipt records applied, held, rejected, skipped or failed orders and post-batch cash where available. A missing receipt is **unconfirmed**. No raw model responses, hidden reasoning, credentials, full settings or game saves are recorded.
+For optional offline analysis, `node companion/replay.mjs FILE` pairs proposals and receipts. A missing receipt is **unconfirmed**.
 
 Compare a proposal to the next observation for that same lead. Cash changes include other companies’ actions and vanilla simulation. The journal cannot establish causation or calculate what a different decision would have earned. A decision to queue a product or request a release does not establish that it shipped.
 
-**Privacy:** Confirmation allows the companion to send OpenAI the in-game date, selected company names, lead names, traits, creativity, business savvy, cash, treasury changes, fans, store fees, portfolio counts, owned rival stakes and their valuations, active and queued projects, ongoing research, prior minutes, strategy, milestones, lessons and dated action outcomes. Inspection tools can send monthly accounts, lead and candidate ages, creativity, salary and hiring costs, capacity, research fields and dates, advertising targets and budgets, project progress, product and project names, release dates, sales, prices, user counts, market leaders (including your company), category recognition, store names, owners (including yours), shares and commissions, and eligible stock quotes with issuer/holder names, prices, fans and ownership figures. Only game tools are offered. No shell, browser or file tools. No save files or ChatGPT credentials are passed through the mod.
+**Privacy:** Confirmation allows the mod to send OpenAI the in-game date, selected company names, lead names, traits, creativity, business savvy, cash, treasury changes, fans, store fees, portfolio counts, owned rival stakes and their valuations, active and queued projects, ongoing research, prior minutes, strategy, milestones, lessons and dated action outcomes. The opening overview and inspection tools can send monthly accounts, lead and candidate ages, creativity, salary and hiring costs, capacity, research fields and dates, advertising targets and budgets, project progress, product and project names, release dates, sales, prices, user counts, market leaders (including your company), category recognition, store names, owners (including yours), shares and commissions, and eligible stock quotes with issuer/holder names, prices, fans and ownership figures. Only game tools are offered. No shell, browser or file tools. The mod never sends a full save. Authentication tokens are used only for the ChatGPT connection. Sign in only on a trusted installation: other full-access mods share the process.
 
-The local mailbox uses the game's native `DLLMods/QoLIncSetting.txt` and `DLLMods/QoLInc/Intrigue.xml`. Run one companion on a trusted machine. The session and meeting IDs prevent stale replies; local files are not a security boundary. A crash can leave readable game data there. If a stale reply prevents startup, verify no companion is running before removing only `DLLMods/QoLInc/Intrigue.xml`. The last 64 public decisions (or the full latest meeting if larger), plans, lessons, outcomes, per-leader minutes, treasury snapshots, meeting date and cooldowns use built-in save types. Loading an earlier save restores its own records. Older saves retain their previous minute and treasury baseline. No private chat transcript or provider credentials are saved.
+The last 64 public decisions (or the full latest meeting if larger), plans, lessons, outcomes, per-leader minutes, treasury snapshots, meeting date and cooldowns use built-in save types. Loading an earlier save restores its own records. Older saves retain their previous minute and treasury baseline. No private chat transcript or provider credentials are saved.
 
 **Effects persist after stopping or uninstalling.** Changes to existing distribution deals can affect you. Store fees move at most two percentage points per meeting within 5–30%. Purchases use eligible AI minority positions, including unselected AI holders, up to 5% of the issuer per trade and 24% total ownership. The native stock budget and a 6% cash cap apply, with three months between trades involving the same participants. Player shares, subsidiaries, companies at least half owned by the player, bankrupt companies and takeovers are excluded. Stale or conflicting orders can be rejected.
 
@@ -134,11 +109,13 @@ The mod adjusts queued trips, not people at work or already on the bus. The game
 
 ## Validation
 
-Run `bash check.sh` with Bash, Node 22.19+ and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the Workshop source in C# 3 mode against the installed assemblies and runs the schedulers against test doubles. No game files are distributed or modified.
+Run `bash check.sh` with Bash, Node 22.19+ and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the DLL against the installed assemblies in C# 3 mode and runs offline account, provider, scheduler and native action tests. No game files are distributed or modified.
+
+The Node tools under `companion/` are for synthetic rehearsals, offline tests and journal analysis only. Run `bash check.sh --rehearse --rounds 4` for a scripted trial. The optional `--live-model gpt-6-luna` rehearsal requires its own login, uses your plan immediately on synthetic data and does not use the game keyring.
 
 The bridge test uses a fake provider with six independent tool loops for a sequel, product price, store fee, stock trade, research and advertising. A second meeting after a simulated reload checks plan isolation, live project and R&D status, and checkpoint revision. For offline provider and protocol checks run `cd companion && npm ci --ignore-scripts && npm test`. No sign-in or inference is required for tests.
 
-For Corporate Intrigue, open a duplicate sandbox save with multiple digital stores and AI shareholders. Try cancelling confirmation, then run one meeting. Compare Activity against company details, queued projects, release prices, store cuts and shareholders. Let a queued project enter production and check its date and cash flow. Check any launch or delay against the release calendar, paid advertising against marketing expenses and R&D against its expected date and payroll. If a lead changes, verify that meetings stop and the replacement has no inherited minutes. Try stopping mid-request and advancing a month. Reload and verify history remains, with no automatic requests. After confirming again, check the following month's decisions against the previous plan and current projects. Confirm the duplicate opens without QoLInc. Also open both Development tools together and close them separately.
+For Corporate Intrigue, open a duplicate sandbox save with multiple digital stores and AI shareholders. Try cancelling confirmation, then run one meeting. Compare Activity against company details, queued projects, release prices, store cuts and shareholders. Let a queued project enter production and check its date and cash flow. Check any launch or delay against the release calendar, paid advertising against marketing expenses and R&D against its expected date and payroll. If a lead changes, verify that only its mandate ends and the replacement has no inherited minutes. Try stopping mid-request and advancing a month. Reload and verify history remains, with no automatic requests. After confirming again, check the following month's decisions against the previous plan and current projects. Confirm the duplicate opens without QoLInc. Also open both Development tools together and close them separately.
 
 For Product Manager, keep My Releases and All Releases open with different filters and selections. Expand two markets, compare a rival, sort, search and scroll. Resize the window, hide a column and reopen. Check both Auto patch controls agree. Open **Details** on your own product and a rival, then reopen one to check focus. Cancel a sequel and try products with zero, one and several add-on types. Confirm the original lists are unchanged. Check **Digital distribution** with and without your own store, compare a rival platform and cancel a platform update. Check **Reach** against a single store, then compare **Net fees** with the itemized commission and exclusivity bills across a day change, month rollover and reload. Test closing the manager, changing saves and disabling the mod.
 

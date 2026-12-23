@@ -50,7 +50,7 @@ namespace QoLInc
 
         public override bool Accepts(string kind, uint amount)
         {
-            return kind == "reprice" && amount >= Minimum && amount <= Maximum && amount / 100f != price;
+            return kind == "reprice" && amount >= Minimum && amount <= Maximum && !(amount / 100f).Equals(price);
         }
 
         public override string Execute(MarketSimulation market, SDateTime now, uint amount)

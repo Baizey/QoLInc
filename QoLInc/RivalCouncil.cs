@@ -7,11 +7,10 @@ namespace QoLInc
     {
         public readonly Dictionary<SimulatedCompany, Employee> Selected = new Dictionary<SimulatedCompany, Employee>();
         public List<string> History = new List<string>();
-        public string Status = "Select rivals · Start the Codex companion";
+        public string Status = "Select rivals";
         public Meeting Pending;
-        public bool Enabled() { return session != null; }
-        private string session;
-        private bool recording;
+        private bool enabled;
+        public bool Enabled() { return enabled; }
         private int lastMonth = -1;
         private Dictionary<uint, BoardRecord> records = new Dictionary<uint, BoardRecord>();
         private Dictionary<uint, int> cooldown = new Dictionary<uint, int>();
@@ -20,7 +19,7 @@ namespace QoLInc
         // to send game data or use a ChatGPT subscription.
         public void Save(WriteDictionary data)
         {
-            if (lastMonth < 0 && History.Count == 0) return;
+            if (lastMonth < 0 && History.Count == 0 && records.Count == 0) return;
             data["IntrigueMonth"] = lastMonth;
             Dictionary<uint, WriteDictionary> saved = new Dictionary<uint, WriteDictionary>();
             foreach (KeyValuePair<uint, BoardRecord> entry in records)
@@ -32,7 +31,7 @@ namespace QoLInc
 
         public void Load(WriteDictionary data)
         {
-            Stop("Select rivals · Start the Codex companion");
+            Stop("Select rivals");
             Selected.Clear();
             lastMonth = data.Get("IntrigueMonth", -1);
             records = BoardRecord.Load(data);
@@ -88,6 +87,11 @@ namespace QoLInc
         public void RefreshDraft(GameSettings game)
         {
             if (Enabled() || !Available(game)) return;
+            PruneSelection(game);
+        }
+
+        private void PruneSelection(GameSettings game)
+        {
             foreach (SimulatedCompany company in new List<SimulatedCompany>(Selected.Keys))
                 if (!Eligible(game, company) || company.LeadDesigner != Selected[company]) Selected.Remove(company);
         }
@@ -108,77 +112,73 @@ namespace QoLInc
 
         public void Stop(string reason)
         {
-            session = null;
-            recording = false;
+            enabled = false;
             Pending = null;
             Status = reason;
         }
 
-        public void Start(GameSettings game, SDateTime now, string greeting)
+        public void Start(GameSettings game, SDateTime now)
         {
             if (Enabled() || !Available(game) || Selected.Count == 0) return;
-            string[] parts = (greeting ?? "").Split(':');
-            if (parts.Length != 2 || parts[0].Length != 32 || (parts[1] != "ready" && parts[1] != "record"))
-            {
-                Stop("Start the Codex companion first");
-                return;
-            }
-            session = parts[0];
-            recording = parts[1] == "record";
-            Status = "Codex · Next meeting next month";
+            enabled = true;
+            Status = "Next meeting next month";
             Begin(game, now);
         }
 
         public void Begin(GameSettings game, SDateTime now)
         {
             int month = Month(now);
-            if (!Enabled() || month <= lastMonth) return;
-            if (!Available(game) || Pending != null) { Stop("Meeting expired"); return; }
+            if (!Enabled() || month <= lastMonth || (Pending != null && month <= Pending.Month)) return;
+            if (!Available(game)) { Stop("Meeting unavailable"); return; }
+            PruneSelection(game);
+            if (Selected.Count == 0) { Stop("Rivals changed · Reselect executives"); return; }
             List<Executive> participants = Executives(game).FindAll(IsSelected);
-            if (participants.Count != Selected.Count) { Stop("Rivals changed · Reselect executives"); Selected.Clear(); return; }
-            Pending = new Meeting(this, game, now, participants, session);
-            if (Pending.Request.Length > 8 * 1024 * 1024) { Stop("Meeting too large · Select fewer rivals"); return; }
-            Status = "Codex · Waiting for " + participants.Count + " executives";
-        }
-
-        public string Receive(GameSettings game, SDateTime now, string reply)
-        {
-            if (!Enabled() || Pending == null) return null;
-            int month = Month(now);
-            if (!Available(game) || month != Pending.Month) { Stop("Meeting expired"); return null; }
-            string[] parts = (reply ?? "").Split(':');
-            if (parts.Length != 4 || parts[0] != session || parts[1] != Pending.Id) return null;
-            List<Decision> decisions = Pending.Parse(parts[3]);
-            if (decisions == null || (parts[2] != "last" && parts[2] != "more"))
-            {
-                Stop("Invalid companion response");
-                return null;
-            }
-            bool receipt = recording;
-            Pending = null;
-            lastMonth = month;
+            Pending = new Meeting(this, game, now, participants);
             foreach (uint id in new List<uint>(cooldown.Keys))
                 if (month >= cooldown[id] || !game.simulation.Companies.ContainsKey(id)) cooldown.Remove(id);
             foreach (uint id in new List<uint>(records.Keys))
                 if (!game.simulation.Companies.ContainsKey(id)) records.Remove(id);
-            bool failed = false;
-            foreach (Decision decision in decisions)
-            {
-                if (decision.Kind == "error") failed = true;
-                Apply(game, now, decision);
-            }
-            int keep = Math.Max(64, decisions.Count);
+            Status = "Waiting for " + participants.Count + " executives";
+        }
+
+        public bool Authorized(GameSettings game, Meeting meeting, uint id)
+        {
+            if (meeting == null || Pending != meeting || !Enabled() || !Available(game) || meeting.Completed.ContainsKey(id)) return false;
+            Executive actor = meeting.Actor(id);
+            return actor != null && IsSelected(actor) && Eligible(game, actor.Company) && actor.Company.LeadDesigner == actor.Lead;
+        }
+
+        public void Progress(GameSettings game, Meeting meeting, uint id, string reports)
+        {
+            if (!Authorized(game, meeting, id) || !BoardRecord.ValidReports(reports)) return;
+            Executive actor = meeting.Actor(id);
+            BoardRecord record = RecordFor(actor);
+            record.Pause(actor, meeting.Date, reports);
+            records[id] = record;
+        }
+
+        public Decision Finish(GameSettings game, SDateTime now, Meeting meeting, uint id,
+            Dictionary<string, object> fields, string failure)
+        {
+            if (!Enabled() || meeting == null || Pending != meeting || Month(now) != meeting.Month || !Available(game) ||
+                meeting.Completed.ContainsKey(id) || meeting.Actor(id) == null) return null;
+            Decision decision = meeting.Resolve(id, fields) ?? new Decision {
+                Actor = meeting.Actor(id), Kind = "error", Note = failure ?? "Invalid order"
+            };
+            lastMonth = meeting.Month;
+            meeting.Completed.Add(id, decision);
+            Apply(game, now, decision);
+            int keep = Math.Max(64, meeting.Count);
             if (History.Count > keep) History.RemoveRange(keep, History.Count - keep);
-            if (decisions.Exists(d => d.Actor.Company.LeadDesigner != d.Actor.Lead))
+            Status = meeting.Completed.Count + "/" + meeting.Count + " finished";
+            if (meeting.Completed.Count == meeting.Count)
             {
-                Selected.Clear();
-                Stop("Leadership changed · Reselect executives");
+                Pending = null;
+                PruneSelection(game);
+                if (Selected.Count == 0) Stop("Rivals changed · Reselect executives");
+                else Status = "Monthly meetings active";
             }
-            else if (failed) Stop("Codex error · Check Activity and companion");
-            else if (parts[2] == "last") Stop("Round limit reached · See Activity");
-            else Status = "Codex · Monthly meetings active";
-            if (!receipt) return null;
-            return parts[0] + ":" + parts[1] + ":receipt:" + (Enabled() ? "more:" : "last:") + Meeting.Receipt(decisions);
+            return decision;
         }
 
         private void Apply(GameSettings game, SDateTime now, Decision order)
@@ -206,7 +206,7 @@ namespace QoLInc
                 records[company.ID] = record;
             }
             order.Status = order.Kind == "error" ? "error" : action == null ? "rejected" : order.Kind == "hold" ? "held" : "applied";
-            order.Result = order.Kind == "error" ? "Codex unavailable" : action ?? "Rejected · unavailable or changed";
+            order.Result = order.Kind == "error" ? "Deferred" : action ?? "Rejected · unavailable or changed";
             History.Insert(0, (now.Month + 1).ToString("00") + "/" + now.RealYear + "    " + company.Name + " · " +
                 actor.Lead.FullName + " · " + order.Result + "\n" + order.Note);
         }

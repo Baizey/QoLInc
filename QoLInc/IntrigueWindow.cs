@@ -9,9 +9,11 @@ namespace QoLInc
     {
         private const int PageSize = 8;
         private readonly RivalCouncil council;
-        private readonly Func<string> greeting;
-        private readonly Action<string> change;
-        private string offered;
+        private readonly ChatAccount account;
+        private readonly Action<bool> change;
+        private Button login, log;
+        private bool record;
+        private string displayedLink;
         private readonly Button[] select = new Button[PageSize];
         private readonly Executive[] bound = new Executive[PageSize];
         private readonly Text[] people = new Text[PageSize];
@@ -25,9 +27,9 @@ namespace QoLInc
         private Vector2 size;
         private float refreshAt;
 
-        public IntrigueWindow(RivalCouncil council, Func<string> greeting, Action<string> change)
+        public IntrigueWindow(RivalCouncil council, ChatAccount account, Action<bool> change)
         {
-            this.greeting = greeting;
+            this.account = account;
             this.change = change;
             this.council = council;
         }
@@ -41,6 +43,7 @@ namespace QoLInc
 
         public override void Open()
         {
+            account.Open();
             window = WindowManager.SpawnWindow();
             window.StartHidden = false;
             window.OnlyHide = false;
@@ -70,6 +73,16 @@ namespace QoLInc
             next = Button("Next", delegate { page++; Refresh(); }, 0, 100);
             addAll = Button("Add all", delegate { Bulk(true); }, 10, 90);
             clear = Button("Clear", delegate { Bulk(false); }, 108, 80);
+            login = Button("Sign out", delegate {
+                if (displayedLink != account.Link) { Refresh(); return; }
+                if (displayedLink != null) GUIUtility.systemCopyBuffer = displayedLink;
+                else if (!confirm && !council.Enabled() && account.Ready) account.Click();
+                Refresh();
+            }, 0, 100);
+            log = Button("Record: off", delegate {
+                if (!confirm && !council.Enabled()) record = !record;
+                Refresh();
+            }, 0, 106);
             pages = ManagerUI.Label(panel.gameObject, 14, TextAnchor.MiddleCenter);
             Refresh();
         }
@@ -85,16 +98,20 @@ namespace QoLInc
         private void Toggle()
         {
             if (!Visible() || !QoLMeta.Playing() || !RivalCouncil.Available(GameSettings.Instance)) return;
-            if (confirm || council.Enabled())
+            if (!council.Enabled() && !account.Ready)
             {
-                change(offered);
+                confirm = false;
+                account.Click();
+            }
+            else if (confirm || council.Enabled())
+            {
+                change(record);
                 confirm = false;
             }
             else
             {
                 council.RefreshDraft(GameSettings.Instance);
                 if (council.Selected.Count == 0) { Refresh(); return; }
-                offered = greeting();
                 confirm = true;
             }
             Refresh();
@@ -152,17 +169,29 @@ namespace QoLInc
             month = Month();
             refreshAt = Time.unscaledTime + 1f;
             mode.GetComponentInChildren<Text>().text = confirm ? "Cancel" : history ? "Executives" : "Activity";
-            toggle.GetComponentInChildren<Text>().text = council.Enabled() ? "Stop Codex" : confirm ? "Confirm" : "Start Codex";
+            toggle.GetComponentInChildren<Text>().text = council.Enabled() ? "Stop Codex" : confirm ? "Confirm" :
+                account.CanCancel ? "Cancel login" : account.Busy ? "Please wait" : account.RemovalFailed ? "Retry sign out" :
+                account.Ready ? "Start Codex" : "Sign in";
             ManagerUI.Place(status, 268, 3, size.x - 278, 40);
-            string logging = offered != null && offered.EndsWith(":record") ? " + local log" : "";
+            string logging = record ? " + local log" : "";
             List<Executive> plans = history ? null : RivalCouncil.Executives(GameSettings.Instance);
             bool editing = !history && !confirm && !council.Enabled();
             if (editing) council.RefreshDraft(GameSettings.Instance);
             if (!history) plans.Sort(Compare);
             int selected = council.Selected.Count;
-            toggle.interactable = council.Enabled() || selected > 0;
-            status.text = confirm ? selected + " selected · Share plans, accounts, staff, R&D and markets monthly via OpenAI" + logging + "?\nLead changes, launches, R&D, trades, spending, prices and existing deal fees persist." :
-                selected + (history ? "" : "/" + plans.Count) + " selected    ·    " + council.Status;
+            toggle.interactable = council.Enabled() || account.CanCancel || (!account.Busy && (!account.Ready || selected > 0));
+            string session = account.Ready && !account.Login.Persistent ? " · Session only" : "";
+            status.text = confirm ? selected + " · " + CodexApi.Model + " · Share plans, accounts, staff, R&D and markets monthly with OpenAI" + logging + "?\nUses your plan until stopped. Lead changes, launches, prices, trades and spending persist." :
+                account.RemovalFailed ? "Unlock the keyring to remove the saved sign-in" :
+                account.Message ?? (selected + (history ? "" : "/" + plans.Count) + " selected · " +
+                    (account.Ready ? CodexApi.Model + session + " · " + council.Status : "Sign in with ChatGPT · Remember via desktop keyring"));
+            displayedLink = account.Link;
+            login.GetComponentInChildren<Text>(true).text = displayedLink != null ? "Copy link" : "Sign out";
+            login.gameObject.SetActive(!confirm && !council.Enabled() && (account.Ready || displayedLink != null));
+            log.GetComponentInChildren<Text>(true).text = record ? "Record: on" : "Record: off";
+            log.gameObject.SetActive(!confirm && !council.Enabled() && account.Ready);
+            ManagerUI.Place(login, size.x - 110, size.y - 38, 100, 28);
+            ManagerUI.Place(log, size.x - 224, size.y - 38, 106, 28);
             addAll.gameObject.SetActive(!history);
             clear.gameObject.SetActive(!history);
             addAll.interactable = editing && selected < plans.Count;

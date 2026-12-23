@@ -10,8 +10,8 @@ function check(ok) {
 
 function append(meetings, line) {
   const event = JSON.parse(line);
-  const { version, meetingId, model, source, turns } = event;
-  check(version === 1 && typeof meetingId === "string" && /^[a-f0-9]{32}$/.test(meetingId));
+  const { meetingId, model, source, turns } = event;
+  check(typeof meetingId === "string" && /^[a-f0-9]{32}$/.test(meetingId));
   if (event.event === "receipt") {
     const meeting = meetings.at(-1);
     check(meeting);
@@ -171,7 +171,7 @@ if (import.meta.main && process.argv.length !== 3) {
     } finally { await file.close(); }
   } catch {
     // Never echo a bad line, the path, or JSON.parse diagnostics to the terminal.
-    console.error("Cannot read a valid v1 journal. Check the file, meeting order and receipt roster.");
+    console.error("Cannot read a valid journal. Check the file, meeting order and receipt roster.");
     process.exitCode = 1;
   }
 }

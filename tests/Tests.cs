@@ -207,6 +207,12 @@ class Tests
         StaffTests.Run();
         PatchTests.Run();
         PortfolioTests.Run();
+        LoginTests.Run();
+        ApiTests.Run();
+        BriefingTests.Run();
+        TurnTests.Run();
+        BoardJournalTests.Run();
+        NativeTests.Run();
         IntrigueTests.Run();
         Check(ShiftClock.Retime(500, 449, 8, 8, 2) == 1409, "Overdue vanilla pickup");
         Check(ShiftClock.Retime(500, 449, 8, 8, 0) == 449, "Postponed a due trip");

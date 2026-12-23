@@ -1,15 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using QoLInc;
+using Map = System.Collections.Generic.Dictionary<string, object>;
 
 partial class IntrigueTests
 {
-    static string ReadField(string field)
-    {
-        return Encoding.UTF8.GetString(Convert.FromBase64String(field));
-    }
-
     string[] Continuity()
     {
         foreach (string row in Report().Split('\n'))
@@ -26,7 +21,7 @@ partial class IntrigueTests
         string strategy = "Outlast Inc Inc through lower commissions until 1995.";
         string checkpoint = "Reach 35% by Q4.";
         string lessons = "Inc Inc raised commissions after reaching 60%.";
-        council.Receive(game, Date(0), Reply(Plan("2 cut 0 1400", strategy, checkpoint, lessons)));
+        Finish(0, owner.ID, Plan("cut", 0, 1400, strategy, checkpoint, lessons));
         for (int month = 1; month <= 120; month++)
         {
             council.Begin(game, Date(month));
@@ -39,25 +34,24 @@ partial class IntrigueTests
                 council.Save(snapshot);
                 council.Load(snapshot);
                 council.Selected.Add(owner, owner.LeadDesigner);
-                council.Start(game, Date(month), Greeting);
+                council.Start(game, Date(month));
                 Check(ReadField(Continuity()[2]) == strategy, "Plan did not survive reload");
             }
-            council.Receive(game, Date(month), Reply(Plan("2 hold 0 0", "", "", "")));
+            Finish(month, owner.ID, Plan("hold", 0, 0, "", "", ""));
         }
         Check(shop.Changes == 1 && council.History.Count == 64, "History bound or repeated order");
         council.Begin(game, Date(121));
         string[] waited = Continuity();
         Check(ReadField(waited[6]).Contains("01/2000 · Held"), "Last result lost");
-        council.Receive(game, Date(121), Reply(Plan("2 hold 0 0", "", "Revisit in May", "")));
+        Finish(121, owner.ID, Plan("hold", 0, 0, "", "Revisit in May", ""));
         council.Begin(game, Date(122));
         string[] update = Continuity();
         Check(ReadField(update[3]) == "Revisit in May" && update[5] == "01/1990", "Checkpoint changed strategy date");
-        council.Receive(game, Date(122), Reply(Plan("2 hold 0 0", "Expand into audio", "Watch unit sales", "Store matured")));
+        Finish(122, owner.ID, Plan("hold", 0, 0, "Expand into audio", "Watch unit sales", "Store matured"));
         for (int month = 123; month <= 130; month++)
         {
             council.Begin(game, Date(month));
-            string action = month % 2 == 0 ? "2 cut 0 1400" : "2 cut 0 1500";
-            council.Receive(game, Date(month), Reply(Plan(action, "", "", "")));
+            Finish(month, owner.ID, Plan("cut", 0, month % 2 == 0 ? 1400u : 1500u, "", "", ""));
         }
         council.Begin(game, Date(131));
         string[] revised = Continuity();
@@ -71,26 +65,25 @@ partial class IntrigueTests
         SimulatedCompany owner = Rival(2, 100);
         DistributionPlatform shop = Store(owner, .15f, .3f);
         Start(owner);
-        string keep = Plan("2 hold 0 0", "", "", "");
-        Check(council.Pending.Parse(Meeting.Encode(keep)) == null, "Missing initial plan");
-        Check(council.Pending.Parse("!") == null && council.Pending.Parse("/w==") == null &&
-            council.Pending.Parse(Meeting.Encode(Order("2 hold 0 0") + "/w==")) == null, "Malformed base64 or UTF-8 plan");
-        council.Receive(game, Date(0), Reply(Order("2 hold 0 0")));
+        Check(!Accepts(owner.ID, Plan("hold", 0, 0, "", "", "")), "Missing initial plan");
+        Map malformed = Order("hold", 0, 0);
+        malformed["note"] = "forged\nentry";
+        Check(!Accepts(owner.ID, malformed), "Multiline note accepted");
+        Finish(0, owner.ID, Order("hold", 0, 0));
         council.Begin(game, Date(1));
         shop.Cut = .17f;
-        string wrong = Plan("2 cut 0 1400", "False win", "Buy our rival", "Trade completed");
-        council.Receive(game, Date(1), Reply(wrong));
+        Finish(1, owner.ID, Plan("cut", 0, 1400, "False win", "Buy our rival", "Trade completed"));
         owner.Money += 100;
         council.Begin(game, Date(2));
         string[] stale = Continuity();
         Check(!ReadField(stale[2]).Contains("False win") && ReadField(stale[4]) == "" && ReadField(stale[6]).Contains("Rejected cut") &&
             ReadField(stale[7]) == "" && Report().Contains("financial\t2\t100\t2"), "Rejected order changed saved plan or cash baseline");
-        council.Receive(game, Date(2), Reply(Order("2 error 0 0")));
-        council.Start(game, Date(3), Greeting);
+        Finish(2, owner.ID, null);
+        council.Begin(game, Date(3));
         Check(Continuity()[6] == stale[6], "Provider failure erased outcome");
         WriteDictionary snapshot = new WriteDictionary();
         council.Save(snapshot);
-        council.Receive(game, Date(3), Reply(Plan("2 hold 0 0", "New direction", "New checkpoint", "")));
+        Finish(3, owner.ID, Plan("hold", 0, 0, "New direction", "New checkpoint", ""));
         council.Load(snapshot);
         Start(owner);
         council.Begin(game, Date(4));
@@ -104,23 +97,14 @@ partial class IntrigueTests
         council.Selected.Clear();
         game.simulation.Companies.Remove(owner.ID);
         SimulatedCompany[] rivals = new SimulatedCompany[25];
-        List<string> orders = new List<string>();
-        for (int i = 0; i < rivals.Length; i++)
-        {
-            rivals[i] = Rival((uint)(i + 3), 30);
-            orders.Add(Plan((i + 3) + " hold 0 0", new String('東', 360), new String('月', 180), new String('年', 240)));
-        }
+        for (int i = 0; i < rivals.Length; i++) rivals[i] = Rival((uint)(i + 3), 30);
         Start(rivals);
         council.Begin(game, Date(4));
-        string valid = String.Join("\n", orders.ToArray());
-        Check(Meeting.Encode(valid).Length > 32768 && council.Pending.Parse(Meeting.Encode(valid)) != null,
-            "Large roster of maximum Unicode plans rejected");
         foreach (string invalid in new string[] { new String('a', 361), "bad\nplan", "bad\u2028plan", "\u200b", " x", "\t", "" })
-        {
-            orders[5] = Plan("8 hold 0 0", invalid, "Review", "");
-            Check(council.Pending.Parse(Meeting.Encode(String.Join("\n", orders.ToArray()))) == null, "Invalid plan accepted");
-        }
-        council.Receive(game, Date(4), Reply(valid));
+            Check(!Accepts(rivals[5].ID, Plan("hold", 0, 0, invalid, "Review", "")), "Invalid plan accepted");
+        Map valid = Plan("hold", 0, 0, new String('東', 360), new String('月', 180), new String('年', 240));
+        foreach (SimulatedCompany rival in rivals)
+            Check(Finish(4, rival.ID, valid).Status == "held", "Maximum Unicode plan rejected");
         council.Save(snapshot);
         Check(snapshot.Get<Dictionary<uint, WriteDictionary>>("IntrigueRecords", null).Count == rivals.Length,
             "Left records for a defunct company");
@@ -131,7 +115,8 @@ partial class IntrigueTests
         SimulatedCompany owner = Rival(2, 100);
         SimulatedCompany other = Rival(3, 100);
         Start(owner, other);
-        council.Receive(game, Date(0), Reply(Order("2 hold 0 0") + "\n" + Order("3 hold 0 0")));
+        Finish(0, owner.ID, Order("hold", 0, 0));
+        Finish(0, other.ID, Order("hold", 0, 0));
         WriteDictionary snapshot = new WriteDictionary();
         council.Save(snapshot);
         Employee lead = owner.LeadDesigner;
@@ -149,7 +134,7 @@ partial class IntrigueTests
         council.Load(snapshot);
         council.Selected.Add(owner, lead);
         council.Selected.Add(other, other.LeadDesigner);
-        council.Start(game, Date(1), Greeting);
+        council.Start(game, Date(1));
         Check(!Report().Contains("forged") && !Report().Contains("continuity\t2\t") && Report().Contains("continuity\t3\t") &&
             council.RecordFor(new Executive(owner, game.simulation)).Minute.Contains("grow"), "Malformed record contaminated other leaders");
     }
@@ -169,7 +154,7 @@ partial class IntrigueTests
         council.Begin(game, Date(2));
         Check(!Report().Contains("continuity\t") && Report().Contains(Meeting.Encode("Original minute")) &&
             Report().Contains("financial\t2\t100\t2"), "Lost old minute or cash snapshot");
-        council.Receive(game, Date(2), Reply(Order("2 hold 0 0")));
+        Finish(2, owner.ID, Order("hold", 0, 0));
         council.Save(old);
         council.Load(old);
         Check(council.RecordFor(actor).Strategy != "" && !council.Enabled(), "Failed to migrate legacy save");

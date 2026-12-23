@@ -1,4 +1,5 @@
-# Only Workshop source belongs in the distribution directory.
+# Local builds only. Do not distribute assemblies or game files.
+build/
 *.dll
 *.pdb
 *.mdb

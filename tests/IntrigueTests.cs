@@ -1,5 +1,6 @@
 using System;
 using QoLInc;
+using Map = System.Collections.Generic.Dictionary<string, object>;
 
 partial class IntrigueTests
 {
@@ -37,30 +38,10 @@ partial class IntrigueTests
         return block;
     }
 
-    const string Session = "1234567890abcdef1234567890abcdef";
-    const string Greeting = Session + ":ready";
-
     void Start(params SimulatedCompany[] people)
     {
         foreach (SimulatedCompany person in people) council.Selected[person] = person.LeadDesigner;
-        council.Start(game, Date(0), Greeting);
-    }
-
-    static string Order(string action)
-    {
-        return action.Contains(" error ") ? Plan(action, "", "", "") :
-            Plan(action, "Grow our audio business over two years.", "Check unit sales by June.", "");
-    }
-
-    static string Plan(string action, string strategy, string checkpoint, string lessons)
-    {
-        return action.Replace(' ', '\t') + "\t" + Meeting.Encode("Invest in R&D → grow.") + "\t" +
-            Meeting.Encode(strategy) + "\t" + Meeting.Encode(checkpoint) + "\t" + Meeting.Encode(lessons);
-    }
-
-    string Reply(string orders)
-    {
-        return Session + ":" + council.Pending.Id + ":more:" + Meeting.Encode(orders);
+        council.Start(game, Date(0));
     }
 
     void Consent()
@@ -76,22 +57,20 @@ partial class IntrigueTests
         Check(!council.Enabled() && council.Pending == null, "Legacy toggle granted consent");
         Start();
         Check(council.Pending == null, "Started with nobody selected");
-        council.Selected.Add(firm, firm.LeadDesigner);
-        council.Start(game, Date(0), null);
-        Check(council.Pending == null, "Started without companion");
         Start(firm);
-        string cut = Reply(Order("2 cut 0 1300"));
-        council.Receive(game, Date(0), cut.Replace(Session, "another"));
-        Check(shop.Changes == 0 && council.Pending != null, "Wrong companion");
+        Meeting stopped = council.Pending;
+        Map cut = Order("cut", 0, 1300);
         council.Stop("Off");
-        council.Receive(game, Date(0), cut);
-        Check(shop.Changes == 0 && council.History.Count == 0, "Applied after stopping");
-        Start(firm);
-        council.Receive(game, Date(0), cut);
-        Check(shop.Changes == 0, "Accepted a replay from a previous meeting");
-        cut = Reply(Order("2 cut 0 1300"));
-        council.Receive(game, Date(0), cut);
-        council.Receive(game, Date(0), cut);
+        Check(!council.Enabled() && council.Pending == null && council.Selected.ContainsKey(firm), "Stop changed the draft");
+        Check(council.Finish(game, Date(0), stopped, firm.ID, cut, null) == null &&
+            shop.Changes == 0 && council.History.Count == 0, "Applied after stopping");
+        council.Start(game, Date(0));
+        Meeting current = council.Pending;
+        Check(current != stopped && current.Id != stopped.Id && current.Month == January &&
+            council.Finish(game, Date(0), stopped, firm.ID, cut, null) == null && shop.Changes == 0,
+            "Accepted a replay from a previous meeting");
+        Check(Finish(0, firm.ID, cut).Status == "applied", "Did not apply cut");
+        Check(council.Finish(game, Date(0), current, firm.ID, cut, null) == null, "Replayed completed meeting");
         council.Begin(game, Date(0));
         Check(shop.Changes == 1 && shop.Cut == .13f && council.Pending == null, "Wrong market effect or replay");
         council.Save(data);
@@ -102,7 +81,7 @@ partial class IntrigueTests
         firm.LeadDesigner = new Employee { Name = "Successor" };
         Check(loaded.RecordFor(RivalCouncil.Executives(game)[0]).Minute == "", "Successor inherited personal notes");
         loaded.Selected.Add(firm, firm.LeadDesigner);
-        loaded.Start(game, Date(0), Greeting);
+        loaded.Start(game, Date(0));
         Check(loaded.Pending == null, "Replayed after reload");
         loaded.Begin(game, Date(1));
         Check(loaded.Pending != null, "Next meeting blocked");
@@ -112,36 +91,41 @@ partial class IntrigueTests
     {
         SimulatedCompany firm = Rival(2, 200);
         DistributionPlatform shop = Store(firm, .15f, .25f);
-        foreach (string order in new string[] { "1 cut 0 1400", "2 cut 0 1299", "2 cut 0 1701", "2 sell 0 1400",
-            "2 buy 1 1", "2 cut 0 -1", "2 hold 1 0", "2 hold 0 0 extra" })
-        {
-            Start(firm);
-            council.Receive(game, Date(0), Reply(Order(order)));
-            Check(!council.Enabled() && shop.Changes == 0, "Accepted invalid order " + order);
-        }
         Start(firm);
-        string valid = Order("2 cut 0 1400");
-        council.Receive(game, Date(0), Reply(valid + "\n" + valid));
-        Check(shop.Changes == 0, "Duplicate orders partially executed");
-        Start(firm);
-        council.Receive(game, Date(1), Reply(valid));
-        Check(shop.Changes == 0, "Applied in a later month");
+        Map valid = Order("cut", 0, 1400);
+        Check(!Accepts(game.MyCompany.ID, valid) &&
+            council.Finish(game, Date(0), council.Pending, game.MyCompany.ID, valid, null) == null &&
+            council.Pending.Completed.Count == 0, "Accepted order for nonparticipant");
+        Map malformed = Order("cut", 0, 1400);
+        malformed["amount"] = -1;
+        Check(!Accepts(firm.ID, malformed), "Accepted signed amount");
+        malformed["amount"] = 1400u;
+        malformed["actor"] = game.MyCompany.ID;
+        Check(!Accepts(firm.ID, malformed), "Accepted extra actor field");
+        foreach (Map order in new Map[] { Order("cut", 0, 1299), Order("cut", 0, 1701), Order("sell", 0, 1400),
+            Order("buy", 1, 1), Order("cut", 0, UInt32.MaxValue), Order("hold", 1, 0), Order("hold", 0, 1) })
+            Check(!Accepts(firm.ID, order), "Accepted invalid order");
+        Check(council.Finish(game, Date(1), council.Pending, firm.ID, valid, null) == null && shop.Changes == 0,
+            "Applied in a later month");
+        council.Stop("Test");
         Start(firm);
         game.IsNetworkMode = true;
-        council.Receive(game, Date(0), Reply(valid));
+        Check(council.Finish(game, Date(0), council.Pending, firm.ID, valid, null) == null && shop.Changes == 0,
+            "Applied in network mode");
         game.IsNetworkMode = false;
+        council.Stop("Test");
         Start(firm);
         firm.LeadDesigner = new Employee { Name = "New lead" };
-        council.Receive(game, Date(0), Reply(valid));
+        Finish(0, firm.ID, valid);
         council.Begin(game, Date(1));
-        Check(!council.Enabled() && council.Pending == null && council.Selected.Count == 0, "Sent a successor without consent");
+        Check(council.Pending == null && council.Selected.Count == 0, "Sent a successor without consent");
         council.Selected.Add(firm, firm.LeadDesigner);
-        council.Start(game, Date(1), Greeting);
+        council.Start(game, Date(1));
         shop.Software = new SoftwareProduct();
-        council.Receive(game, Date(1), Reply(valid));
+        Finish(1, firm.ID, valid);
         council.Begin(game, Date(2));
         shop.Cut = .17f;
-        council.Receive(game, Date(2), Reply(valid));
+        Finish(2, firm.ID, valid);
         Check(shop.Changes == 0, "Stale leader, software or price");
     }
 
@@ -150,7 +134,7 @@ partial class IntrigueTests
         council.Stop("Test");
         council.Selected.Clear();
         Start(company);
-        return council.Pending != null && council.Pending.Parse(Meeting.Encode(Order("2 buy 1 1"))) != null;
+        return council.Pending != null && Accepts(company.ID, Order("buy", 1, 1));
     }
 
     void Stocks()
@@ -160,31 +144,31 @@ partial class IntrigueTests
         SimulatedCompany issuer = Rival(4, 30);
         NewStock block = Stake(issuer, holder, 1800);
         Start(buyer);
-        string buy = Order("2 buy 1 500");
-        Check(council.Pending.Parse(Meeting.Encode(Order("2 buy 1 501"))) == null, "More than 5%");
+        Map buy = Order("buy", 1, 500);
+        Check(!Accepts(buyer.ID, Order("buy", 1, 501)), "More than 5%");
         holder.Subsidiary = true;
-        council.Receive(game, Date(0), Reply(buy));
+        Finish(0, buyer.ID, buy);
         holder.Subsidiary = false;
         council.Begin(game, Date(1));
         issuer.Money += 1;
-        council.Receive(game, Date(1), Reply(buy));
+        Finish(1, buyer.ID, buy);
         Check(block.Shares == 1800, "Stale holder or increased price");
         issuer.Money -= 1;
         council.Begin(game, Date(2));
-        council.Receive(game, Date(2), Reply(buy));
+        Finish(2, buyer.ID, buy);
         Check(block.Shares == 1300 && buyer.Money == 198500000 && holder.Money == 11500000, "Bad purchase");
         council.Begin(game, Date(3));
-        Check(council.Pending.Parse(Meeting.Encode(buy)) == null, "Cooldown ignored");
+        Check(!Accepts(buyer.ID, buy), "Cooldown ignored");
         for (int i = 3; i <= 120; i++)
         {
             if (i > 3) council.Begin(game, Date(i));
-            if (i == 5) Check(council.Pending.Parse(Meeting.Encode(buy)) != null, "Cooldown never expired");
-            council.Receive(game, Date(i), Reply(Order("2 hold 0 0")));
+            if (i == 5) Check(Accepts(buyer.ID, buy), "Cooldown never expired");
+            Finish(i, buyer.ID, Order("hold", 0, 0));
         }
         Check(council.History.Count == 64 && council.History[0].StartsWith("01/2000"), "Activity limit");
         council.Begin(game, Date(121));
-        council.Receive(game, Date(121), Reply(Order("2 error 0 0")));
-        Check(!council.Enabled() && block.Shares == 1300, "Provider failure should stop without a fallback");
+        Check(Finish(121, buyer.ID, null).Status == "error" && council.Enabled() && council.Pending == null &&
+            block.Shares == 1300, "Failed turn made a trade or stopped the session");
     }
 
     void Protections()
@@ -272,13 +256,14 @@ partial class IntrigueTests
         sellerStudio.Products.Add(sound);
         test.ActiveProject(sellerStudio, sound);
         test.Start(investor, owner, studio, competitor, lab, sellerStudio);
-        Console.WriteLine(test.council.Pending.Request);
-        test.council.Receive(test.game, Date(0), Console.ReadLine());
-        Check(!test.council.Enabled() && investor.Money == 399700000 && store.Cut == .14f &&
+        string session = Guid.NewGuid().ToString("N");
+        Console.WriteLine(RequestLine(session, test.council.Pending));
+        test.ApplyReply(test.council, Date(0), session, Console.ReadLine());
+        Check(investor.Money == 399700000 && store.Cut == .14f &&
             test.council.History.Count == 6 && lab.SpecResearch.Spec == "Audio" && sound.Expense == 35000 &&
             sellerStudio.Money == 19965000 && mix.Price == 85 && echo.Price == 100 &&
             studio.ProjectQueue.Count == 1 && studio.ProjectQueue[0].SequelTo == echo &&
-            studio.Money == 49990000, "Companion round trip failed");
+            studio.Money == 49990000, "Synthetic round trip failed");
         WriteDictionary saved = new WriteDictionary();
         test.council.Save(saved);
         RivalCouncil resumed = new RivalCouncil();
@@ -286,15 +271,15 @@ partial class IntrigueTests
         Check(!resumed.Enabled() && resumed.Selected.Count == 0, "Restored consent with strategy");
         foreach (SimulatedCompany company in test.council.Selected.Keys) resumed.Selected.Add(company, company.LeadDesigner);
         issuer.Money = 35000000; // Price changed while all trade participants are cooling down.
-        resumed.Start(test.game, Date(1), Greeting);
-        Console.WriteLine(resumed.Pending.Request);
-        resumed.Receive(test.game, Date(1), Console.ReadLine());
+        resumed.Start(test.game, Date(1));
+        Console.WriteLine(RequestLine(session, resumed.Pending));
+        test.ApplyReply(resumed, Date(1), session, Console.ReadLine());
         BoardRecord plan = resumed.RecordFor(new Executive(studio, test.game.simulation));
         Check(plan.Strategy == "Plan for 6" && plan.Checkpoint == "Check progress in April" && plan.Lessons == "Observation 6" &&
-            resumed.History.Count == 12 && !resumed.Enabled(), "Did not preserve independent plans after reload");
+            resumed.History.Count == 12, "Did not preserve independent plans after reload");
     }
 
-    void Receipts()
+    void IndependentTurns()
     {
         SimulatedCompany buyer = Rival(2, 200);
         SimulatedCompany seller = Rival(3, 10);
@@ -303,45 +288,47 @@ partial class IntrigueTests
         SimulatedCompany successor = Rival(6, 50);
         DistributionPlatform shop = Store(owner, .15f, .25f);
         Stake(issuer, seller, 1000);
-        Start(owner);
-        Check(council.Receive(game, Date(0), Reply(Order("5 hold 0 0"))) == null, "Receipt without logging opt-in");
-        council.Stop("Test");
-        foreach (SimulatedCompany firm in new SimulatedCompany[] { buyer, seller, issuer, successor })
-            council.Selected.Add(firm, firm.LeadDesigner);
-        council.Start(game, Date(1), Session + ":record");
-        string id = council.Pending.Id;
-        string reply = Reply(String.Join("\n", new string[] { Order("3 hold 0 0"), Order("2 buy 1 100"), Order("4 error 0 0"),
-            Order("5 cut 0 1400"), Order("6 hold 0 0") }));
+        Start(buyer, seller, issuer, owner, successor);
+        Meeting meeting = council.Pending;
+        Map hold = Order("hold", 0, 0);
+        Decision held = Finish(0, seller.ID, hold);
+        Check(held.Status == "held" && held.Result == "Held" && meeting.Completed[seller.ID] == held,
+            "Did not retain completed turn");
+        Check(Finish(0, issuer.ID, null).Status == "error" && council.Enabled() && council.Pending == meeting,
+            "One failed turn ended the meeting");
+        Check(council.Finish(game, Date(0), meeting, issuer.ID, hold, null) == null && meeting.Completed.Count == 2,
+            "Replaced a failed turn");
         shop.Cut = .17f;
+        Check(Finish(0, owner.ID, Order("cut", 0, 1400)).Status == "rejected" && shop.Changes == 0, "Stale price");
         successor.LeadDesigner = new Employee { Name = "Replacement" };
-        Check(council.Receive(game, Date(1), reply.Replace(id, "unrelated")) == null, "Acknowledged stale meeting");
-        string receipt = council.Receive(game, Date(1), reply);
-        Check(receipt.StartsWith(Session + ":" + id + ":receipt:last:") && !council.Enabled(), "Unbound receipt or runaway session");
-        string rows = ReadField(receipt.Split(':')[4]);
-        Check(rows.Contains("3\theld\t" + Meeting.Encode("Held") + "\t10300000\n") &&
-            rows.Contains("2\tapplied\t") && rows.Contains("\t199700000\n") && rows.Contains("4\terror\t") &&
-            rows.Contains("5\trejected\t") && rows.Contains("6\tskipped\t") && !rows.Contains("50000000"),
-            "Receipt misrepresented outcome or final balances");
-        Check(council.Receive(game, Date(1), reply) == null, "Receipt replay");
+        Check(Finish(0, successor.ID, hold).Status == "skipped" && council.Pending == meeting,
+            "Successor participated or blocked another executive");
+        Check(Finish(0, buyer.ID, Order("buy", 1, 100)).Status == "applied" && buyer.Money == 199700000 &&
+            seller.Money == 10300000 && meeting.Completed.Count == 5 && !council.Selected.ContainsKey(successor) &&
+            council.Pending == null && council.Enabled(),
+            "Missing last turn or incorrect balances");
+        council.Begin(game, Date(1));
+        Meeting next = council.Pending;
+        Check(next.Count == 4 && !Accepts(successor.ID, hold), "Changed leader rejoined the session");
+        Finish(1, seller.ID, hold);
+        council.Begin(game, Date(2));
+        Check(council.Pending != next && council.Finish(game, Date(2), next, buyer.ID, hold, null) == null &&
+            council.Pending.Completed.Count == 0, "Unfinished turn crossed a month boundary");
     }
 
     void WholeRoster()
     {
         SimulatedCompany first = Rival(2, 20);
         council.Selected.Add(first, first.LeadDesigner);
-        string[] orders = new string[73];
-        for (int i = 0; i < orders.Length; i++)
-        {
-            if (i > 0) Rival((uint)(i + 2), 20);
-            orders[i] = Order((i + 2) + " hold 0 0");
-        }
+        const int size = 73;
+        for (uint id = 3; id < size + 2; id++) Rival(id, 20);
         Rival(80, 20).Bankrupt = true;
         Rival(81, 20).Subsidiary = true;
         Rival(82, 20).LeadDesigner = null;
         Rival(83, 20).Player = true;
         Rival(84, 20).TakeOver = Date(2);
         council.AddAll(game);
-        Check(council.Selected.Count == orders.Length && !council.Enabled() && council.Pending == null,
+        Check(council.Selected.Count == size && !council.Enabled() && council.Pending == null,
             "Bulk selection missed a page, included a protected rival or started inference");
         council.ClearSelection();
         Check(council.Selected.Count == 0, "Could not clear a full roster");
@@ -352,29 +339,35 @@ partial class IntrigueTests
         first.LeadDesigner = new Employee { Name = "Successor" };
         game.simulation.Companies.Remove(departed.ID);
         council.RefreshDraft(game);
-        Check(!council.Selected.ContainsKey(first) && council.Selected.Count == orders.Length - 1,
+        Check(!council.Selected.ContainsKey(first) && council.Selected.Count == size - 1,
             "Draft selected successor or counted departed firm");
         council.AddAll(game);
         SimulatedCompany late = Rival(86, 20);
-        council.Start(game, Date(0), Session + ":record");
+        council.Start(game, Date(0));
         council.ClearSelection();
         council.AddAll(game);
-        Check(!council.Selected.ContainsKey(late) && council.Selected.Count == orders.Length &&
-            council.Pending.TimeoutSeconds == 1445, "Roster changed after selection or did not account for queued executives");
-        Check(council.Pending.Parse(Meeting.Encode(String.Join("\n", orders, 0, 6))) == null, "Partial roster accepted");
-        string receipt = council.Receive(game, Date(0), Reply(String.Join("\n", orders)));
-        Check(ReadField(receipt.Split(':')[4]).TrimEnd().Split('\n').Length == orders.Length &&
-            council.History.Count == orders.Length, "Incomplete full-roster meeting");
+        Meeting meeting = council.Pending;
+        Check(!council.Selected.ContainsKey(late) && council.Selected.Count == size && meeting.Count == size,
+            "Roster changed after selection");
+        for (uint id = 2; id < size + 2; id++)
+        {
+            Check(council.Pending == meeting, "Closed before every executive finished");
+            Finish(0, id, Order("hold", 0, 0));
+        }
+        Check(council.Pending == null && meeting.Completed.Count == size && council.History.Count == size,
+            "Incomplete full-roster meeting");
         first.LeadDesigner = new Employee { Name = "Another successor" };
         council.RefreshDraft(game);
         council.Begin(game, Date(1));
-        Check(!council.Enabled() && council.Pending == null && council.Selected.Count == 0, "Bulk selection followed a successor");
+        Check(council.Enabled() && council.Pending.Count == size - 1 && !council.Selected.ContainsKey(first) &&
+            council.Selected.Count == size - 1, "Bulk selection followed a successor or dropped unrelated actors");
     }
 
     public static void Run()
     {
         new IntrigueTests().WholeRoster();
-        new IntrigueTests().Receipts();
+        new IntrigueTests().IndependentTurns();
+        new IntrigueTests().ResumeRecords();
         new IntrigueTests().LongTermPlans();
         new IntrigueTests().MemorySafety();
         new IntrigueTests().RecordIsolation();

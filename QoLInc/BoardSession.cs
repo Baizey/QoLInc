@@ -1,0 +1,149 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Map = System.Collections.Generic.Dictionary<string, object>;
+
+namespace QoLInc
+{
+    // All game objects, authorizations and effects stay on the Unity thread.
+    // Each worker sees one immutable briefing and returns only a proposed order.
+    internal sealed class BoardSession
+    {
+        private sealed class Turn
+        {
+            public readonly CancellationTokenSource Stop = new CancellationTokenSource();
+            public readonly Briefing Brief;
+            private readonly CompleteTurn complete;
+            public volatile string Reports;
+            public volatile int Calls;
+            public volatile bool Done;
+            public Map Order;
+            public string Failure;
+
+            public Turn(Briefing brief, CompleteTurn complete)
+            {
+                Brief = brief;
+                this.complete = complete;
+                object resume;
+                List<string> names = new List<string>();
+                if (brief.Opening.TryGetValue("resume", out resume) && resume != null)
+                    foreach (Map row in (List<object>)((Map)resume)["reports"]) names.Add((string)row["name"]);
+                Reports = String.Join(",", names.ToArray());
+            }
+
+            private List<Map> Ask(string instructions, List<object> input, List<object> tools, CancellationToken cancel)
+            {
+                cancel.ThrowIfCancellationRequested();
+                Calls++;
+                return complete(instructions, input, tools, cancel);
+            }
+
+            public void Run(object unused)
+            {
+                try { Order = ExecutiveTurn.Decide(Brief, Ask, delegate(string names) { Reports = names; }, Stop.Token); }
+                catch (CodexFault fault) { Failure = fault.Message; }
+                catch (Exception) { Failure = "Could not complete turn"; }
+                finally { Done = true; }
+            }
+        }
+
+        private readonly RivalCouncil council;
+        private readonly Func<CompleteTurn> connect;
+        private readonly BoardJournal journal;
+        private readonly Dictionary<uint, Turn> active = new Dictionary<uint, Turn>();
+        private readonly Dictionary<uint, string> reports = new Dictionary<uint, string>();
+        private readonly Dictionary<uint, int> calls = new Dictionary<uint, int>();
+        private readonly Dictionary<uint, Map> orders = new Dictionary<uint, Map>();
+        private readonly Queue<uint> queue = new Queue<uint>();
+        private Dictionary<uint, Briefing> briefs;
+        private Meeting meeting;
+        private readonly List<uint> unfinished = new List<uint>();
+
+        public BoardSession(RivalCouncil council, Func<CompleteTurn> connect, BoardJournal journal)
+        {
+            this.council = council;
+            this.connect = connect;
+            this.journal = journal;
+        }
+
+        public bool LogFailed { get { return journal != null && journal.Failed; } }
+
+        private void Snapshot()
+        {
+            meeting = council.Pending;
+            briefs = Briefing.Build(meeting.Snapshot);
+            // Queued first, then interrupted, then those who got a full turn.
+            HashSet<uint> remaining = new HashSet<uint>(meeting.Participants);
+            foreach (uint id in unfinished) if (remaining.Remove(id)) queue.Enqueue(id);
+            foreach (uint id in meeting.Participants) if (remaining.Remove(id)) queue.Enqueue(id);
+            unfinished.Clear();
+        }
+
+        private void Checkpoint(GameSettings game, uint id, Turn turn)
+        {
+            string previous, names = turn.Reports;
+            if (!reports.TryGetValue(id, out previous) || previous != names)
+            {
+                reports[id] = names;
+                council.Progress(game, meeting, id, names);
+            }
+            calls[id] = turn.Calls;
+        }
+
+        private void Close(GameSettings game)
+        {
+            if (meeting == null) return;
+            foreach (KeyValuePair<uint, Turn> pair in active)
+            {
+                pair.Value.Stop.Cancel();
+                Checkpoint(game, pair.Key, pair.Value);
+            }
+            if (journal != null && briefs != null) journal.Record(meeting, briefs, orders, reports, calls);
+            unfinished.AddRange(queue);
+            unfinished.AddRange(active.Keys);
+            active.Clear(); queue.Clear(); reports.Clear(); calls.Clear(); orders.Clear();
+            meeting = null;
+            briefs = null;
+        }
+
+        public void Stop(GameSettings game, string reason)
+        {
+            Close(game);
+            council.Stop(reason);
+        }
+
+        public void Update(GameSettings game, SDateTime now)
+        {
+            if (!council.Enabled() || !RivalCouncil.Available(game)) { Stop(game, "Codex off"); return; }
+            if (meeting != null && (meeting != council.Pending || RivalCouncil.Month(now) != meeting.Month)) Close(game);
+            council.Begin(game, now);
+            if (council.Pending == null) return;
+            if (meeting == null) Snapshot();
+            foreach (uint id in new List<uint>(active.Keys))
+            {
+                Turn turn = active[id];
+                bool done = turn.Done;
+                Checkpoint(game, id, turn);
+                if (!council.Authorized(game, meeting, id)) turn.Stop.Cancel();
+                else if (!done) continue;
+                active.Remove(id);
+                Map order = done && !turn.Stop.IsCancellationRequested ? turn.Order : null;
+                Decision decision = council.Finish(game, now, meeting, id, order, done ? turn.Failure : null);
+                if (decision != null && decision.Kind != "error") orders[id] = order;
+            }
+            while (queue.Count > 0 && active.Count < 6)
+            {
+                uint id = queue.Dequeue();
+                if (!council.Authorized(game, meeting, id))
+                {
+                    council.Finish(game, now, meeting, id, null, "Executive changed");
+                    continue;
+                }
+                Turn turn = new Turn(briefs[id], connect());
+                active.Add(id, turn);
+                ThreadPool.QueueUserWorkItem(turn.Run);
+            }
+            if (council.Pending != meeting) Close(game);
+        }
+    }
+}
