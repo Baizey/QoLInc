@@ -131,7 +131,7 @@ namespace QoLInc
                 Decision decision = council.Finish(game, now, meeting, id, order, done ? turn.Failure : null);
                 if (decision != null && decision.Kind != "error") orders[id] = order;
             }
-            while (queue.Count > 0 && active.Count < 6)
+            while (queue.Count > 0 && active.Count < CodexHttp.ConcurrentExecutives)
             {
                 uint id = queue.Dequeue();
                 if (!council.Authorized(game, meeting, id))

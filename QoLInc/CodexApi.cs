@@ -10,7 +10,6 @@ namespace QoLInc
     internal class CodexApi
     {
         public const string Model = "gpt-6-luna";
-        private const string Endpoint = "https://chatgpt.com/backend-api/codex/responses";
         private readonly CodexLogin login;
 
         public CodexApi(CodexLogin login)
@@ -42,7 +41,7 @@ namespace QoLInc
                 string token = login.Access(cancel);
                 try
                 {
-                    return CodexHttp.Post(Endpoint, "application/json", body, Headers(token), cancel);
+                    return CodexHttp.Post(CodexHttp.Responses, "application/json", body, Headers(token), cancel);
                 }
                 catch (CodexFault fault)
                 {
@@ -84,7 +83,7 @@ namespace QoLInc
             for (int i = 1; i < input.Count; i++) items.Add(input[i]);
             return Json.Obj("model", Model, "store", false, "stream", true, "input", items,
                 "text", Json.Obj("verbosity", "low"), "include", new string[] { "reasoning.encrypted_content" },
-                "reasoning", Json.Obj("effort", "none", "summary", "auto"),
+                "reasoning", Json.Obj("effort", "low", "summary", "auto"),
                 "tool_choice", "required", "parallel_tool_calls", true);
         }
 
