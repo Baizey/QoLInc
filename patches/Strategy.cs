@@ -10,7 +10,7 @@ namespace QoLInc.Patches
 {
     // Loaded only after Confirm. The outer assembly has no dependency on
     // Harmony, so the mod loader can enumerate its types without a resolver.
-    public static class Strategy
+    public static partial class Strategy
     {
         private const string Owner = "Baizey.QoLInc.CorporateIntrigue";
         private static volatile Policy controls;
@@ -19,8 +19,16 @@ namespace QoLInc.Patches
 
         private static MethodInfo Target(string name, string expected)
         {
-            MethodInfo target = typeof(SimulatedCompany).GetMethod(name,
-                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly);
+            return Target(typeof(SimulatedCompany), name, expected);
+        }
+
+        private static MethodInfo Target(Type type, string name, string expected, params Type[] signature)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic |
+                BindingFlags.Public | BindingFlags.DeclaredOnly;
+            MethodInfo target = signature.Length == 0 ? type.GetMethod(name, flags) :
+                type.GetMethod(name, flags, null, signature, null);
+            if (target == null) throw new NotSupportedException(name);
             using (SHA256 hash = SHA256.Create())
                 if (BitConverter.ToString(hash.ComputeHash(target.GetMethodBody().GetILAsByteArray())).Replace("-", "") != expected)
                     throw new NotSupportedException(name);
@@ -34,9 +42,16 @@ namespace QoLInc.Patches
             if (patches != null && patches.Owners.Count != 0) throw new NotSupportedException(method.Name);
         }
 
-        public static Action Install(Policy policy)
+        private static void Transpile(MethodInfo method, string name)
         {
-            if (policy == null || installed.Count != 0) throw new InvalidOperationException();
+            installed.Add(method);
+            harmony.Patch(method, null, null, new HarmonyMethod(typeof(Strategy), name));
+        }
+
+        public static Action Install(Policy policy, Func<NewStock, uint, bool> route, Func<Company, bool> participant)
+        {
+            if (policy == null || route == null || participant == null || installed.Count != 0)
+                throw new InvalidOperationException();
             // Validate the entire set before changing anything. These are IL
             // fingerprints of the reviewed Steam build, not offsets to patch.
             MethodInfo[] methods = {
@@ -45,13 +60,33 @@ namespace QoLInc.Patches
                 Target("Marketing", "533CEFC9ABB7F8777E0CA3F5281B5D371CE34AA7DDFA80554B1A746A99342EAD"),
                 Target("TradeStocks", "4ED9158C6D3D9F563DC97DC56A85C6A756C6E4E1BA8742A8D5F27511435683D7")
             };
+            MethodInfo[] markets = {
+                Target(typeof(MarketSimulation), "FindBuyer", "633FA1FAA5B3569F43A8CBB5645D8EF066EB0528E17A54343E7C5DAD3F154B7F",
+                    typeof(NewStock), typeof(uint), typeof(SDateTime)),
+                Target(typeof(MarketSimulation), "FindBuyers", "1B3470661156CDD461B43C3281B7F271F5FD6805EF7682884E4E150C03B0D6D3")
+            };
+            MethodInfo[] compulsory = {
+                Target(typeof(Company), "TransferStock", "0F10B6A4B2AF050A21309BC51CC69D834DB8079820049E4D8C1E1216E8EAA177"),
+                Target(typeof(BankruptcyHandler), "StockAction", "A678932CD1CF6FDED3062EEDA23745DD3B459D52368D418F5244EFD6B9807156")
+            };
+            MethodInfo[] buttons = {
+                Target(typeof(StockButton), "BuySharesUI", "98A8AB829BD29FEB904E9CBB1F6EA5FCA6ECE5CEBD66F1B5C73D1E1742755CBF"),
+                Target(typeof(StockButton), "BuyShares", "582DCDBCB4544FA9EA0F2629FD876E96FD3EE6A7417A3740AD5C3A68CBD8A0EC"),
+                Target(typeof(GUIListView), "SellStock", "C95C15D67A4C3CE955D7D5081639E5C29A4D85551E56DD03880B0FAA2CCA22F8")
+            };
             try
             {
-                foreach (MethodInfo method in methods)
+                foreach (MethodInfo method in methods) Transpile(method, method.Name);
+                foreach (MethodInfo method in markets) Transpile(method, "MatchBuyers");
+                foreach (MethodInfo method in compulsory) Transpile(method, "ForcedSales");
+                foreach (MethodInfo method in buttons)
                 {
                     installed.Add(method);
-                    harmony.Patch(method, null, null, new HarmonyMethod(typeof(Strategy), method.Name));
+                    string prefix = method.DeclaringType == typeof(StockButton) ? "StockOrder" : "SellBlock";
+                    harmony.Patch(method, new HarmonyMethod(typeof(Strategy), prefix));
                 }
+                routeOrder = route;
+                participates = participant;
                 controls = policy;
                 return Remove;
             }
@@ -62,11 +97,13 @@ namespace QoLInc.Patches
         {
             // Even a failure during unpatch must leave every gate inert.
             controls = null;
+            participates = null;
+            routeOrder = null;
             for (int i = installed.Count - 1; i >= 0; i--)
             {
                 try
                 {
-                    harmony.Unpatch(installed[i], HarmonyPatchType.Transpiler, Owner);
+                    harmony.Unpatch(installed[i], HarmonyPatchType.All, Owner);
                     installed.RemoveAt(i);
                 }
                 catch (Exception) { }
@@ -206,6 +243,10 @@ namespace QoLInc.Patches
 
         private static bool Accumulate(Company holder, SimulatedCompany buyer)
         {
+            // A player can also be the selling shareholder. ForceBuyStocksFrom
+            // is not consent for an executive to take their block.
+            Func<Company, bool> check = participates;
+            if (check != null && check(holder)) return false;
             if (holder is SimulatedCompany && (Managed((SimulatedCompany)holder) || Managed(buyer))) return false;
             return holder.CanTakeStockFrom();
         }

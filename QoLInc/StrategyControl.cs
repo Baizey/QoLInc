@@ -9,7 +9,8 @@ namespace QoLInc
     // Only the confirmed board loads the two embedded, locally built resources.
     internal static class StrategyControl
     {
-        private static Func<Policy, Action> install;
+        private delegate Action Installer(Policy policy, Func<NewStock, uint, bool> route, Func<Company, bool> participant);
+        private static Installer install;
 
         private static Assembly Embedded(string name)
         {
@@ -18,7 +19,7 @@ namespace QoLInc
                 return Assembly.Load(reader.ReadBytes(checked((int)stream.Length)));
         }
 
-        public static Action Attach(Policy policy)
+        public static Action Attach(Policy policy, Func<NewStock, uint, bool> route, Func<Company, bool> participant)
         {
             if (install == null)
             {
@@ -28,9 +29,9 @@ namespace QoLInc
                     if (loaded.GetName().Name == "0Harmony") throw new NotSupportedException();
                 Embedded("QoLInc.0Harmony.dll");
                 Type type = Embedded("QoLInc.Strategy.dll").GetType("QoLInc.Patches.Strategy", true);
-                install = (Func<Policy, Action>)Delegate.CreateDelegate(typeof(Func<Policy, Action>), type.GetMethod("Install"));
+                install = (Installer)Delegate.CreateDelegate(typeof(Installer), type.GetMethod("Install"));
             }
-            return install(policy);
+            return install(policy, route, participant);
         }
     }
 }

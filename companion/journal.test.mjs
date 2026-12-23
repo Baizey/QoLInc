@@ -63,6 +63,32 @@ test("exclusive private JSONL records only game fields, with a durable proposals
   ]);
 });
 
+test("game journals preserve scoped equity evidence and escaped trade news, and recheck counters", async t => {
+  const path = await scratch(t);
+  const item = turn(1);
+  item.briefing.tradeNews = ["Offer expired\n\x1bAPPLIED", "Settled"];
+  const row = { actorId: 1, id: 8, side: "incoming", issuer: "Reed", holder: "A", buyerName: "B", price: 25.25,
+    maxShares: 10, totalShares: 1000, fans: 30, owned: 0.02, ticket: 90, shares: 8, total: 202, maxTotal: 250, deadline: "02/1991" };
+  item.reports[0].data.push({ ...row, private: "discard" });
+  Object.assign(item.order, { kind: "counter", target: 8, amount: 240 });
+  const log = await openJournal(path, model, "game");
+  try { await log.proposals(first, [item]); } finally { await log.close(); }
+  const raw = await readFile(path, "utf8");
+  const event = JSON.parse(raw);
+  const [recorded] = event.turns;
+  assert.deepEqual(recorded.briefing.tradeNews, item.briefing.tradeNews);
+  const evidence = recorded.reports[0].data[1];
+  assert.deepEqual(evidence, row);
+  const review = render(raw);
+  assert.match(review, /Trade news: "Settled"/);
+  assert.doesNotMatch(review, /\x1b|\nAPPLIED/);
+  assert.match(review, /counter #8 "Reed" \(ticket 90, 8 shares for 202 dollars, due 02\/1991\) 240 dollars/);
+  for (const bad of [{ actorId: 2 }, { side: "sent" }, { total: 240 }, { maxTotal: 239 }, { ticket: 0 }]) {
+    Object.assign(evidence, row, bad);
+    assert.throws(() => render(JSON.stringify(event)));
+  }
+});
+
 test("streamed replay handles a large multi-chunk event and rejects invalid UTF-8", async t => {
   const path = await scratch(t);
   const item = turn(1);

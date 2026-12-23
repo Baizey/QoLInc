@@ -116,7 +116,7 @@ namespace QoLInc
                 if (!seen.Contains("inspect_stores"))
                     Add("inspect_stores", "Read all open stores, their market shares (0–1) and cuts in basis points.", null);
                 if (!seen.Contains("list_investments"))
-                    Add("list_investments", "Read all your available share quotes. Price is per share; owned is your existing stake (0–1).", null);
+                    Add("list_investments", "Read all share listings and offers. No side = buy. Price is current dollars/share, total is for the entire block, owned is your stake (0–1).", null);
                 foreach (string report in new string[] { "inspect_portfolio", "research_markets", "inspect_operations" })
                 {
                     Map data = Get(brief.Reports, report) as Map;
@@ -132,8 +132,16 @@ namespace QoLInc
                         "Separate Intercompany, Loan, Stocks and Dividends from operations. Salaries include development and research; Bills include taxes.", null);
                 }
                 Add("hold", "Wait this month. State what waiting gains and a specific trigger to act.", new Map());
-                Offer("buy", "Buy shares from one of your quotes.", Rows(available, "list_investments"),
-                    "Quote id from overview.investments or list_investments.", Integer("Shares to buy, up to the quote's maxShares.", 1, UInt32.MaxValue));
+                List<object> trades = Rows(available, "list_investments");
+                Map quantity = Integer("Share count, up to maxShares.", 1, UInt32.MaxValue);
+                Offer("buy_private", "Buy from private investors immediately at market, up to the quoted price. No negotiation.", trades, null, quantity);
+                Offer("buy", "Offer to buy from holder at the quoted price, rounded to whole dollars in total. Needs acceptance.", trades, null, quantity);
+                Offer("sell", "Offer your shares to buyerName at the quoted price, rounded to whole dollars in total. Needs acceptance.", trades, null, quantity);
+                Offer("accept", "Accept incoming terms. Immediately transfer shares from holder to buyerName for total dollars.", trades, null, null);
+                Offer("decline", "Reject an incoming offer.", trades, null, null);
+                Offer("withdraw", "Cancel your outstanding offer.", trades, null, null);
+                Offer("counter", "Replace an incoming offer with a different total. Same buyer, seller and share count. Needs acceptance.", trades, null,
+                    Integer("New total in whole dollars for ALL shares, up to maxTotal.", 1, UInt32.MaxValue));
                 Offer("develop", "Queue exactly the offered projectType (new IP or sequel). Premarketing can cost up to 10% of cash immediately; production has ongoing costs once capacity opens.",
                     Rows(Get(available, "research_markets") as Map, "opportunities"), "Opportunity id from overview.opportunities or research_markets.", null);
                 Offer("reprice", "Change a release price in dollars. Use hold to keep its displayed price.", Rows(Get(available, "inspect_portfolio") as Map, "releases"),
@@ -173,6 +181,17 @@ namespace QoLInc
                 {
                     if (!Whole(group.Key, 1, UInt32.MaxValue) || group.Count() != 1) continue;
                     Map row = group.First();
+                    if (ShareTarget.Handles(name))
+                    {
+                        string side = Get(row, "side") as string ?? "buy";
+                        if (side == "incoming")
+                        {
+                            if (name != "accept" && name != "decline" && name != "counter") continue;
+                            if (name == "accept" && Number(row, "total") > Number(row, "maxTotal")) continue;
+                            if (name == "counter" && Number(row, "maxTotal") <= (Number(row, "total") == 1 ? 1 : 0)) continue;
+                        }
+                        else if ((side == "sent" ? "withdraw" : side) != name) continue;
+                    }
                     if (name == "release" && !Equals(Get(row, "canRelease"), true)) continue;
                     if (name == "delay" && !Whole(Number(row, "maxDelay"), 1, 3)) continue;
                     if (name == "promote" && !Whole(Number(row, "maxBudget"), 1, UInt32.MaxValue)) continue;
@@ -181,6 +200,7 @@ namespace QoLInc
                 if (choices.Count == 0) return;
                 targets.Add(name, choices);
                 Map target = source == null ? Json.Obj("type", "integer", "enum", choices.Keys.ToArray()) : Integer(source, 1, UInt32.MaxValue);
+                if (ShareTarget.Handles(name)) target["description"] = "Investment row id, never ticket number.";
                 Map properties = Json.Obj("target", target);
                 if (amount != null) properties.Add(name == "reprice" ? "priceDollars" : "amount", amount);
                 if (name == "promote") properties.Add("product", Json.Obj("type", "string", "description", "Copy the campaign name exactly."));
@@ -229,7 +249,8 @@ namespace QoLInc
                 if (!targets.TryGetValue(name, out choices)) return order;
                 Map row;
                 if (!choices.TryGetValue((uint)order["target"], out row)) throw new CodexFault("Invalid action target");
-                if ((name == "buy" && !Whole(Number(row, "maxShares"), amount, UInt32.MaxValue)) ||
+                if ((name == "counter" && (amount == Number(row, "total") || !Whole(Number(row, "maxTotal"), amount, UInt32.MaxValue))) ||
+                    ((name == "buy" || name == "buy_private" || name == "sell") && !Whole(Number(row, "maxShares"), amount, UInt32.MaxValue)) ||
                     (name == "delay" && amount > Number(row, "maxDelay")) || (name == "promote" && amount > Number(row, "maxBudget")))
                     throw new CodexFault("Action exceeds offer");
                 if (name == "promote" && (!(Get(args, "product") is string) || !Equals(Get(args, "product"), Get(row, "name"))))

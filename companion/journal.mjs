@@ -13,7 +13,7 @@ const projects = "actorId category name status";
 const research = "actorId id spec year eta patent monthlyWages";
 const reportFields = {
   inspect_stores: "owner name share cut",
-  list_investments: "id buyer issuer holder price maxShares totalShares fans owned",
+  list_investments: "id buyer actorId side issuer holder buyerName price maxShares totalShares fans owned ticket shares total maxTotal deadline",
   inspect_portfolio: { releases: "actorId id category name users lifetimeUnits price minimum maximum subscription", projects },
   research_markets: {
     markets: "actorId category recognition totalUsers leader topProduct topUsers topPrice",
@@ -52,8 +52,10 @@ function report({ name, data }) {
 function turn({ briefing: b, reports, order, calls, issue }) {
   if (order === null && issue !== undefined) issueText(issue);
   if (calls !== undefined && (!Number.isSafeInteger(calls) || calls < 1)) throw new Error("Invalid call count");
+  if (b.tradeNews !== undefined && (!Array.isArray(b.tradeNews) || !b.tradeNews.every(item => typeof item === "string")))
+    throw new Error("Invalid trade news");
   const briefing = {
-    month: b.month, actor: fields(b.actor, "id name lead traits creativity savvy cash fans cut memory"),
+    month: b.month, actor: fields(b.actor, "id name lead traits creativity savvy cash fans cut memory"), tradeNews: b.tradeNews,
     financial: fields(b.financial, "actorId delta months"),
     continuity: fields(b.continuity, "actorId strategy checkpoint lessons revised lastAttempt actions"),
     projects: rows(b.projects, projects), research: rows(b.research, research),

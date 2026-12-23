@@ -122,6 +122,7 @@ namespace QoLInc
             private readonly Rows markets = new Rows(), opportunities = new Rows(), ledger = new Rows(), launches = new Rows();
             private readonly Rows campaigns = new Rows(), research = new Rows(), staff = new Rows(), candidates = new Rows();
             private readonly Map summary = new Map();
+            private readonly Rows tradeNews = new Rows();
 
             public void Add(long owner, string[] f)
             {
@@ -164,6 +165,34 @@ namespace QoLInc
                         quotes.Add(Json.Obj("id", Target(f[1]), "buyer", owner, "issuer", Text(f[3]), "holder", Text(f[4]),
                             "price", Number(f[5]), "maxShares", UInt(f[6]), "totalShares", UInt(f[7]),
                             "fans", Number(f[8]), "owned", Number(f[9])));
+                        break;
+                    case "tradeNews":
+                        Require(f.Length == 3 && tradeNews.Count < 4);
+                        tradeNews.Add(Text(f[2]));
+                        break;
+                    case "equity":
+                        Require(f.Length == 17 && (f[3] == "sell" || f[3] == "buy_private" || f[3] == "incoming" || f[3] == "sent"));
+                        Map row = Json.Obj("actorId", owner, "id", Target(f[2]), "side", f[3], "issuer", Text(f[4]),
+                            "holder", Text(f[5]), "buyerName", Text(f[6]), "price", Positive(f[7]), "maxShares", Target(f[8]),
+                            "totalShares", Target(f[9]), "fans", Number(f[10]), "owned", Number(f[11]));
+                        if (f[3] == "sell" || f[3] == "buy_private")
+                        {
+                            Require(f[12] == "0" && f[13] == "0" && f[14] == "0" && f[15] == "0" && f[16] == "");
+                            row.Add("ticket", 0L);
+                            row.Add("shares", 0L);
+                            row.Add("total", 0L);
+                            row.Add("maxTotal", 0L);
+                            row.Add("deadline", "");
+                        }
+                        else
+                        {
+                            row.Add("ticket", Target(f[12]));
+                            row.Add("shares", Target(f[13]));
+                            row.Add("total", Target(f[14]));
+                            row.Add("maxTotal", UInt(f[15]));
+                            row.Add("deadline", Month(f[16]));
+                        }
+                        quotes.Add(row);
                         break;
                     case "market":
                         Require(f.Length == 9);
@@ -252,6 +281,7 @@ namespace QoLInc
                     "holdings", holdings.OrderByDescending(row => (double)((Map)row)["value"]).Take(8).ToList(),
                     "counts", Json.Obj("projects", (long)projects.Count, "releases", (long)releases.Count,
                         "opportunities", (long)opportunities.Count));
+                if (tradeNews.Count > 0) opening.Add("tradeNews", tradeNews);
                 if (resumeMonth != null)
                 {
                     // A pause saves names, not old report contents or target IDs.
@@ -303,9 +333,11 @@ namespace QoLInc
                 }), 3);
                 Rows platforms = Show("stores", stores.Cast<Map>().OrderByDescending(r =>
                     (string)r["owner"] == (string)actor["name"] ? Double.PositiveInfinity : (double)r["share"]), 3);
-                var blocks = Targets(quotes, false).GroupBy(r => (string)r["issuer"])
+                var trades = Targets(quotes, false).ToList();
+                var pending = trades.Where(r => r.ContainsKey("deadline") && (string)r["deadline"] != "").OrderBy(r => (string)r["side"] == "incoming" ? 0 : 1).ToList();
+                var blocks = trades.Except(pending).GroupBy(r => (string)r["issuer"])
                     .Select(group => group.OrderByDescending(r => (long)r["maxShares"]).First());
-                Rows investments = Show("investments", blocks.OrderByDescending(r => (double)r["fans"]), 2);
+                Rows investments = Show("investments", pending.Concat(blocks.OrderByDescending(r => (double)r["fans"])), pending.Count + 2);
                 Rows lead = Show("staff", staff.Cast<Map>(), 1);
                 Rows successors = Show("candidates", Targets(candidates, false).OrderByDescending(r => (double)r["creativity"]), 1);
                 return Json.Obj("inspect_stores", platforms, "list_investments", investments,
@@ -332,6 +364,7 @@ namespace QoLInc
                             entry[field.Key] = Char.IsHighSurrogate(text[62]) ? text.Substring(0, 62) + "\ufffd…" : text.Substring(0, 63) + "…";
                         else entry[field.Key] = field.Value;
                     }
+                    if (key == "investments" && !entry.ContainsKey("side")) entry.Add("side", "buy");
                     displayed.Add(entry);
                 }
                 if (displayed.Count != 0) summary.Add(key, displayed);

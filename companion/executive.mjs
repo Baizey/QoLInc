@@ -62,6 +62,47 @@ function line(description, maxLength, nonempty) {
   };
 }
 
+export function validEquityTerms({ side, ticket, shares, total, maxTotal, deadline }) {
+  const uint = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+  if (![ticket, shares, total, maxTotal].every(uint)) return false;
+  if (side === "sell" || side === "buy_private") return !ticket && !shares && !total && !maxTotal && deadline === "";
+  return (side === "incoming" || side === "sent") && ticket > 0 && shares > 0 && total > 0 &&
+    typeof deadline === "string" && /^(0[1-9]|1[0-2])\/\d{4}$/.test(deadline);
+}
+
+const investmentSides = new Map([
+  ["buy", undefined], ["buy_private", "buy_private"], ["sell", "sell"], ["accept", "incoming"], ["decline", "incoming"],
+  ["counter", "incoming"], ["withdraw", "sent"],
+]);
+
+function eligibleInvestment(kind, row) {
+  if (row.side !== investmentSides.get(kind)) return false;
+  if (kind === "accept") return row.total <= row.maxTotal;
+  if (kind === "counter") return row.maxTotal > 1 || (row.maxTotal === 1 && row.total !== 1);
+  return true;
+}
+
+function investmentTools(rows, action) {
+  const tools = [];
+  const target = { type: "integer", minimum: 1, maximum: 0xffffffff, description: "Row id from list_investments, not ticket." };
+  function offer(kind, description, amount) {
+    if (rows.some(row => eligibleInvestment(kind, row))) {
+      tools.push(action(kind, description, amount ? { target, amount } : { target }));
+    }
+  }
+  const shares = { type: "integer", minimum: 1, maximum: 0xffffffff, description: "Shares, up to maxShares." };
+  offer("buy_private", "Buy immediately from private investors at up to the quote price.", shares);
+  offer("buy", "Offer to buy from a quote (no side) at the rounded market total. No immediate transfer.", shares);
+  offer("sell", "Offer to sell from a sell row at the rounded market total. No immediate transfer.", shares);
+  offer("accept", "Accept an incoming proposal at its stated shares and total.");
+  offer("decline", "Decline an incoming proposal.");
+  offer("counter", "Counter an incoming proposal for the same shares.", {
+    type: "integer", minimum: 1, maximum: 0xffffffff, description: "New whole-dollar total, different from total and at most maxTotal.",
+  });
+  offer("withdraw", "Withdraw a sent proposal.");
+  return tools;
+}
+
 function meetingTools({ actor, continuity }, reports, seen) {
   const firstPlan = !continuity?.strategy || !continuity?.checkpoint;
   const minutes = {
@@ -75,15 +116,11 @@ function meetingTools({ actor, continuity }, reports, seen) {
   }
   const tools = [
     tool("inspect_stores", "Read all open stores, their market shares (0–1) and cuts in basis points."),
-    tool("list_investments", "Read your available share quotes to unlock buy. Price is per share; owned is your existing stake (0–1)."),
+    tool("list_investments", "Read buy quotes, sell opportunities and incoming or sent proposals to unlock share actions. " +
+      "Price is per share; total and maxTotal are whole dollars. Owned is your stake (0–1)."),
     action("hold", "Wait this month. State what waiting gains and a specific trigger to act."),
   ];
-  if (seen.has("list_investments") && reports.list_investments.length) {
-    tools.push(action("buy", "Buy shares from one of your quotes.", {
-      target: { type: "integer", minimum: 1, description: "Quote id from list_investments." },
-      amount: { type: "integer", minimum: 1, description: "Shares to buy, up to the quote's maxShares." },
-    }));
-  }
+  if (seen.has("list_investments")) tools.push(...investmentTools(reports.list_investments, action));
   const { releases, projects } = reports.inspect_portfolio;
   const { markets, opportunities } = reports.research_markets;
   if (releases.length || projects.length) tools.push(tool("inspect_portfolio",
@@ -150,11 +187,16 @@ function checkCall(call, tools, ids) {
 function decision({ name: kind, arguments: args }, actor, reports) {
   const { target = 0, amount = 0, note, strategy, checkpoint, lessons } = args;
   if (kind === "cut" && amount === actor.cut) throw new TurnFault("amount");
-  if (kind === "buy") {
-    const matches = reports.list_investments.filter(quote => quote.id === target);
-    if (matches.length !== 1 || !Number.isFinite(matches[0].maxShares) || amount > matches[0].maxShares) {
+  if (investmentSides.has(kind)) {
+    const matches = reports.list_investments.filter(row => row.id === target);
+    const [row] = matches;
+    if (matches.length !== 1 || !eligibleInvestment(kind, row) ||
+        (kind === "buy" ? row.buyer !== actor.id : row.actorId !== actor.id || !validEquityTerms(row))) {
       throw new TurnFault("quote");
     }
+    if ((kind === "buy" || kind === "buy_private" || kind === "sell") && (!Number.isInteger(row.maxShares) || amount > row.maxShares))
+      throw new TurnFault("quote");
+    if (kind === "counter" && (amount > row.maxTotal || amount === row.total)) throw new TurnFault("amount");
   }
   if (kind === "develop" && reports.research_markets.opportunities.filter(item => item.id === target).length !== 1) {
     throw new TurnFault("target");
@@ -203,7 +245,7 @@ export async function decide(snapshot, actor, complete, signal, trace) {
   const research = own(snapshot.research);
   const reports = {
     inspect_stores: snapshot.stores,
-    list_investments: snapshot.quotes.filter(quote => quote.buyer === actor.id),
+    list_investments: snapshot.quotes.filter(quote => quote.buyer === actor.id).concat(own(snapshot.equity)),
     inspect_portfolio: { releases, projects },
     research_markets: { markets: own(snapshot.markets), opportunities },
     inspect_operations: {
@@ -215,6 +257,7 @@ export async function decide(snapshot, actor, complete, signal, trace) {
     month: snapshot.month, actor, financial: own(snapshot.financials)[0] ?? null,
     continuity: own(snapshot.continuity)[0] ?? null, projects, research: research.filter(row => row.id === 0),
     holdings: own(snapshot.holdings).sort((a, b) => b.value - a.value).slice(0, 8),
+    tradeNews: own(snapshot.tradeNews).map(row => row.text),
     counts: { projects: projects.length, releases: releases.length, opportunities: opportunities.length },
   };
   // Never journal assistant messages, provider errors or hidden reasoning.

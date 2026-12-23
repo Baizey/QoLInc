@@ -43,6 +43,7 @@ struct SDateTime
         return date;
     }
     public static int GetMonthsFlat(SDateTime start, SDateTime end) { return (end.Year - start.Year) * 12 + end.Month - start.Month; }
+    public static float GetYears(SDateTime start, SDateTime end) { return GetMonthsFlat(start, end) / 12f; }
     public static float GetMonths(SDateTime start, SDateTime end) { return GetMonthsFlat(start, end); }
     public static SDateTime FromInt(int time) { return new SDateTime { minutes = time }; }
 }

@@ -27,9 +27,10 @@ namespace QoLInc
         public string Kind, Note, Strategy, Checkpoint, Lessons;
         public string Status = "skipped", Result = "Company or executive changed";
         public uint Amount;
-        public ShareQuote Quote;
+        public ShareTarget Equity;
         public ExecutiveOrder Instruction;
-        public string Rejection { get { return (Instruction == null ? null : Instruction.Rejection) ?? "unavailable or changed"; } }
+        public string Rejection { get { return Equity != null ? Equity.Rejection :
+            (Instruction == null ? null : Instruction.Rejection) ?? "unavailable or changed"; } }
     }
 
     // Only Snapshot (plain data) goes to workers. Live game references and
@@ -47,7 +48,7 @@ namespace QoLInc
         private readonly Dictionary<uint, Executive> actors = new Dictionary<uint, Executive>();
         private readonly HashSet<uint> planned = new HashSet<uint>();
         private readonly ProductDesk desk;
-        private readonly List<ShareQuote> quotes = new List<ShareQuote>();
+        private readonly List<ShareTarget> quotes = new List<ShareTarget>();
 
         public static string Encode(string value)
         {
@@ -87,31 +88,7 @@ namespace QoLInc
                     Encode(record.Minute));
                 record.Brief(output, actor, Month);
                 desk.Report(output, game, buyer, now);
-                bool trading = council.Tradable(game, buyer, Month);
-                foreach (SimulatedCompany issuer in game.simulation.Companies.Values)
-                {
-                    if (issuer == null || buyer == issuer || issuer == game.MyCompany || issuer.Player) continue;
-                    // A cooldown removes quotes, not knowledge of a position we own.
-                    double stake = issuer.GetCompanyShares(buyer);
-                    if (stake > 0 && stake <= 1 && issuer.Shares > 0)
-                    {
-                        double price = issuer.GetShareWorth(true);
-                        if (!Double.IsNaN(price) && !Double.IsInfinity(price))
-                            Row(output, "holding", buyer.ID, Encode(issuer.Name), stake, price, price * stake * issuer.Shares);
-                    }
-                    if (!trading || !council.Tradable(game, issuer, Month)) continue;
-                    foreach (NewStock block in issuer.NewStock)
-                    {
-                        SimulatedCompany holder = block.Buyer as SimulatedCompany;
-                        if (!council.Tradable(game, holder, Month)) continue;
-                        ShareQuote quote = new ShareQuote(buyer, issuer, holder, block);
-                        if (quote.MaxShares == 0) continue;
-                        quotes.Add(quote);
-                        Row(output, "quote", quotes.Count, buyer.ID, Encode(issuer.Name), Encode(holder.Name),
-                            quote.Price.ToString("R", CultureInfo.InvariantCulture), quote.MaxShares, issuer.Shares,
-                            issuer.Fans, stake);
-                    }
-                }
+                council.Shares.Report(output, game, buyer, now, quotes);
             }
             Snapshot = output.ToString();
         }
@@ -137,14 +114,14 @@ namespace QoLInc
             if (String.IsNullOrEmpty(order.Kind) || order.Note == "" || !BoardRecord.ValidLine(order.Note, 140) ||
                 !BoardRecord.ValidPlan(order.Strategy, order.Checkpoint, order.Lessons) ||
                 (!planned.Contains(id) && (order.Strategy == "" || order.Checkpoint == ""))) return null;
+            if (ShareTarget.Handles(order.Kind))
+            {
+                if (target == 0 || target > quotes.Count) return null;
+                order.Equity = quotes[(int)target - 1];
+                return order.Equity.Accepts(order) ? order : null;
+            }
             switch (order.Kind)
             {
-                case "buy":
-                    if (target == 0 || target > quotes.Count) return null;
-                    order.Quote = quotes[(int)target - 1];
-                    if (order.Quote.Buyer != order.Actor.Company || order.Amount == 0 ||
-                        order.Amount > order.Quote.MaxShares) return null;
-                    break;
                 case "cut":
                     if (target != 0 || order.Actor.Store == null || order.Amount < 500 || order.Amount > 3000 ||
                         Math.Abs((int)order.Amount - order.Actor.Cut) > 200) return null;

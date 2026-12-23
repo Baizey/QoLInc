@@ -124,6 +124,7 @@ namespace QoLInc
         {
             if (!council.Enabled() || !RivalCouncil.Available(game)) { Stop(game, "Codex off"); return; }
             if (meeting != null && (meeting != council.Pending || RivalCouncil.Month(now) != meeting.Month)) Close(game);
+            council.Shares.Refresh(game, now);
             council.Begin(game, now);
             if (council.Pending == null) return;
             if (meeting == null) Snapshot();

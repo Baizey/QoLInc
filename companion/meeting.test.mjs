@@ -31,6 +31,60 @@ function reply(...content) {
   return { role: "assistant", stopReason: "toolUse", content };
 }
 
+const sell = ["equity", 1, 2, "sell", product, encode("A"), encode("B"), 50.5, 12, 1000, 900, 0.1, 0, 0, 0, 0, ""];
+const incoming = [...sell.slice(0, 2), 3, "incoming", ...sell.slice(4, 12), 81, 10, 505, 600, "05/1990"];
+const sent = [...incoming.slice(0, 2), 4, "sent", ...incoming.slice(4, 12), 82, 10, 550, 0, "04/1990"];
+
+test("investment actions require a matching actor, side, row id and quantity or whole-dollar total", async () => {
+  const { snapshot } = meeting(["quote", 1, 1, product, encode("A"), 50.5, 12, 1000, 900, 0.1], sell, incoming, sent, sell.with(2, 5).with(3, "buy_private"),
+    ["tradeNews", 1, encode("Settled")], ["tradeNews", 1, encode("Expired")], actor(2),
+    ["tradeNews", 2, encode("Private")], ["equity", 2, ...incoming.slice(2)]);
+  const run = (name, target, amount) => convene(snapshot, async ({ messages, tools }) => {
+    const { actor, tradeNews } = JSON.parse(messages[0].content);
+    if (actor.id === 2) return reply(call("hold", { ...plan, note: "Wait." }));
+    assert.deepEqual(tradeNews, ["Settled", "Expired"]);
+    if (messages.length === 1) {
+      assert.ok(!tools.some(t => t.name === name));
+      return reply(call("list_investments"));
+    }
+    const rows = JSON.parse(messages.at(-1).content[0].text);
+    assert.deepEqual(rows.map(row => row.id), [1, 2, 3, 4, 5]);
+    assert.equal(rows[2].buyerName, "B");
+    return reply(call(name, { ...plan, note: "Test terms.", target, ...(amount === undefined ? {} : { amount }) }));
+  }, undefined, true);
+  for (const [kind, target, amount] of [["buy", 1, 12], ["buy_private", 5, 12], ["sell", 2, 12], ["accept", 3], ["decline", 3],
+    ["counter", 3, 600], ["withdraw", 4]]) {
+    const { turns, payload, failures } = await run(kind, target, amount);
+    assert.deepEqual(failures, []);
+    assert.equal(decode(payload).split("\n")[0], `1\t${kind}\t${target}\t${amount ?? 0}\t${encode("Test terms.")}\t${updates}`);
+    const reviewTurn = () => review(JSON.stringify({ event: "proposals", meetingId: id, model: "test", source: "game", turns }));
+    assert.ok(reviewTurn().includes(`Proposed ${kind} #${target}`));
+    if (amount === undefined) {
+      turns[0].order.amount = 1;
+      assert.throws(reviewTurn);
+    }
+  }
+  for (const args of [["buy_private", 1, 1], ["buy_private", 5, 13], ["buy", 5, 1], ["buy", 2, 1], ["sell", 1, 1], ["sell", 2, 13], ["accept", 4], ["accept", 3, 0],
+    ["withdraw", 3], ["decline", 81], ["counter", 3, 0], ["counter", 3, 505], ["counter", 3, 601],
+    ["counter", 3, 505.5], ["counter", 4, 1]]) assert.equal((await run(...args)).turns[0].order, null);
+});
+
+test("an unaffordable incoming offer permits declining or a funded counter, not acceptance", async () => {
+  const { snapshot } = meeting(incoming.with(15, 500));
+  const result = await convene(snapshot, async ({ messages, tools }) => {
+    if (messages.length === 1) return reply(call("list_investments"));
+    assert.deepEqual(tools.map(t => t.name).sort(), ["counter", "decline", "hold", "inspect_stores", "list_investments"]);
+    return reply(call("counter", { ...plan, target: 3, amount: 500, note: "Stay within budget." }));
+  });
+  assert.deepEqual(result.failures, []);
+});
+
+test("rejects malformed or unscoped equity rows and notices", () => {
+  for (const row of [sell.with(3, "buy"), sell.with(12, 4), incoming.with(13, -1), incoming.with(14, 1.5),
+    incoming.with(15, 2 ** 32), incoming.with(16, "13/1990"), sent.with(1, 9), ["tradeNews", 9, encode("Unknown")]])
+    assert.throws(() => meeting(row));
+});
+
 test("a full roster fills the rolling pool and replays every receipt in original order", async () => {
   const ids = Array.from({ length: 25 }, (_, i) => i + 1);
   const { snapshot } = meeting(...ids.slice(1).map(actor));
@@ -121,13 +175,13 @@ test("decodes and scopes the product reports and treasuries for simultaneous ind
     `2\tdevelop\t23\t0\t${encode("Build a new IP.")}\t${updates}`);
   assert.deepEqual(briefings.get(1), {
     actor: batch.snapshot.actors[0], month: "03/1990", financial: { actorId: 1, delta: -104.25, months: 2 },
-    holdings: [{ actorId: 1, issuer: "Sonic", stake: 0.05, price: 250, value: 12500 }],
+    tradeNews: [], holdings: [{ actorId: 1, issuer: "Sonic", stake: 0.05, price: 250, value: 12500 }],
     continuity: null, projects: [{ actorId: 1, category: decode(category), name: "Studio", status: "09/1990" }], research: [],
     counts: { projects: 1, releases: 1, opportunities: 1 },
   });
   assert.deepEqual(briefings.get(2), {
     actor: batch.snapshot.actors[1], month: "03/1990", financial: { actorId: 2, delta: 0, months: 0 },
-    holdings: [], continuity: null, projects: [{ actorId: 2, category: decode(category), name: "Broadcast", status: "queued" }], research: [],
+    tradeNews: [], holdings: [], continuity: null, projects: [{ actorId: 2, category: decode(category), name: "Broadcast", status: "queued" }], research: [],
     counts: { projects: 1, releases: 1, opportunities: 2 },
   });
   const own = { actorId: 1, category: decode(category) };
