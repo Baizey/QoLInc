@@ -11,7 +11,8 @@ namespace QoLInc
         private readonly RivalCouncil council;
         private readonly ChatAccount account;
         private readonly Action<bool> change;
-        private Button login, log;
+        private readonly Action openShares;
+        private Button login, log, offers;
         private bool record;
         private string displayedLink;
         private readonly Text[] people = new Text[PageSize];
@@ -25,8 +26,9 @@ namespace QoLInc
         private Vector2 size;
         private float refreshAt;
 
-        public IntrigueWindow(RivalCouncil council, ChatAccount account, Action<bool> change)
+        public IntrigueWindow(RivalCouncil council, ChatAccount account, Action<bool> change, Action openShares)
         {
+            this.openShares = openShares;
             this.account = account;
             this.change = change;
             this.council = council;
@@ -79,6 +81,10 @@ namespace QoLInc
                 if (!confirm && !council.Enabled()) record = !record;
                 Refresh();
             }, 0, 106);
+            offers = Button("Offers", delegate {
+                if (Visible() && council.Enabled() && QoLMeta.Playing() && RivalCouncil.Available(GameSettings.Instance))
+                    openShares();
+            }, 0, 130);
             pages = ManagerUI.Label(panel.gameObject, 14, TextAnchor.MiddleCenter);
             Refresh();
         }
@@ -158,6 +164,12 @@ namespace QoLInc
             log.gameObject.SetActive(!confirm && !council.Enabled() && account.Ready);
             ManagerUI.Place(login, size.x - 110, size.y - 38, 100, 28);
             ManagerUI.Place(log, size.x - 224, size.y - 38, 106, 28);
+            offers.gameObject.SetActive(council.Enabled());
+            if (council.Enabled())
+            {
+                offers.GetComponentInChildren<Text>(true).text = "Offers (" + council.Shares.Incoming(GameSettings.Instance.MyCompany) + ")";
+                ManagerUI.Place(offers, size.x - 140, size.y - 38, 130, 28);
+            }
             List<SimulatedCompany> vacant = history ? null : RivalCouncil.Vacancies(GameSettings.Instance);
             int count = history ? council.History.Count : plans.Count + vacant.Count;
             int total = Math.Max(1, (count + PageSize - 1) / PageSize);
