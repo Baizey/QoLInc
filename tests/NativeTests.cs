@@ -151,11 +151,11 @@ partial class IntrigueTests
 
     public void NativeSuccession()
     {
-        SimulatedCompany owner = Rival(2, 20);
+        SimulatedCompany owner = Rival(2, 20, "Goofy");
         DistributionPlatform store = Store(owner, .15f, .22f);
         Start(owner);
         Meeting january = council.Pending;
-        int waiting = 0, cancelled = 0, fresh = 0;
+        int waiting = 0, cancelled = 0, fresh = 0, successorPrompts = 0;
         CompleteTurn answer = delegate(string prompt, List<object> input, List<object> tools, CancellationToken cancel) {
             Map opening = (Map)Json.Read((string)((Map)input[0])["content"]);
             Map actor = (Map)opening["actor"];
@@ -169,6 +169,7 @@ partial class IntrigueTests
                 args.Add("amount", 1400);
                 return Call("cut", args);
             }
+            if (prompt.StartsWith("Paranoid — ") && !prompt.Contains("Goofy — ")) Interlocked.Increment(ref successorPrompts);
             if ((string)actor["lead"] == "Successor" && (string)actor["memory"] == "" &&
                 !opening.ContainsKey("resume") && opening["continuity"] == null) Interlocked.Increment(ref fresh);
             return Call("hold", args);
@@ -177,12 +178,12 @@ partial class IntrigueTests
         try
         {
             NativeTests.Until(delegate { session.Update(game, Date(0)); return waiting == 1; });
-            owner.LeadDesigner = new Employee { Name = "Successor", Hired = Date(0) };
+            owner.LeadDesigner = new Employee { Name = "Successor", Hired = Date(0), PersonalityTraits = new string[] { "Paranoid" } };
             NativeTests.Until(delegate { session.Update(game, Date(0)); return cancelled == 1 && council.Pending == null; });
             Check(january.Completed[owner.ID].Status == "skipped" && council.Enabled() && council.History.Count == 0,
                 "Turnover replayed a cancelled turn or stopped the board");
             NativeTests.Until(delegate { session.Update(game, Date(1)); return council.Pending == null; });
-            Check(fresh == 1 && store.Changes == 0 && council.History.Count == 1 && council.History[0].Contains("Successor · Held"),
+            Check(fresh == 1 && successorPrompts == 1 && store.Changes == 0 && council.History.Count == 1 && council.History[0].Contains("Successor · Held"),
                 "Worker reused the outgoing leader's briefing or order");
         }
         finally { session.Stop(game, "Test"); }
