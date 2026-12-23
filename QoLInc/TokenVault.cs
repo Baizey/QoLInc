@@ -10,10 +10,24 @@ namespace QoLInc
         void Clear();
     }
 
+    // A write may have reached the service despite losing its acknowledgement.
+    internal sealed class UnconfirmedVaultWrite : Exception { }
+
     // Linux x86-64 Secret Service (KWallet / GNOME Keyring). No shell, browser
     // profile, game settings, or plaintext fallback. Only called on workers.
     internal sealed class TokenVault : ITokenVault
     {
+        // Stick to one vault for the whole login, including rotation and sign-out.
+        public static ITokenVault Desktop()
+        {
+            string desktop = Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "";
+            string version = Environment.GetEnvironmentVariable("KDE_SESSION_VERSION");
+            if (version == "6" || (String.IsNullOrEmpty(version) &&
+                (desktop.IndexOf("KDE", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 (Environment.GetEnvironmentVariable("DESKTOP_SESSION") ?? "").StartsWith("plasma")))) return new KdeWallet();
+            return new TokenVault();
+        }
+
         private const string Secret = "libsecret-1.so.0";
         private const string Key = "account";
         private const string Account = "QoLInc.ChatGPT";

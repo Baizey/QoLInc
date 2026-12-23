@@ -120,6 +120,14 @@ internal static class LoginTests
         Check(login.SignedIn && !login.Persistent, "Unavailable keyring blocked session-only sign-in");
         login.SignOut();
         Check(!login.SignedIn, "Unavailable keyring blocked session-only sign-out");
+        fake.Unavailable = false;
+        fake.DuringSave = delegate { throw new UnconfirmedVaultWrite(); };
+        login.SignIn(delegate { }, None);
+        Check(login.RemovalPending && !login.Persistent, "Uncertain write silently retained credentials");
+        Fault(login.SignOut);
+        fake.CannotClear = false;
+        login.SignOut();
+        Check(!login.RemovalPending && fake.Saved == null, "Could not retry uncertain write cleanup");
         Refresh();
         Races();
     }
