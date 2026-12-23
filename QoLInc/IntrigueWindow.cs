@@ -14,13 +14,11 @@ namespace QoLInc
         private Button login, log;
         private bool record;
         private string displayedLink;
-        private readonly Button[] select = new Button[PageSize];
-        private readonly Executive[] bound = new Executive[PageSize];
         private readonly Text[] people = new Text[PageSize];
         private readonly Text[] actions = new Text[PageSize];
         private readonly Image[] stripes = new Image[PageSize];
         private RectTransform panel;
-        private Button mode, toggle, back, next, addAll, clear;
+        private Button mode, toggle, back, next;
         private Text status, pages;
         private bool history, confirm;
         private int page, month;
@@ -71,8 +69,6 @@ namespace QoLInc
             }
             back = Button("Previous", delegate { page--; Refresh(); }, 0, 100);
             next = Button("Next", delegate { page++; Refresh(); }, 0, 100);
-            addAll = Button("Add all", delegate { Bulk(true); }, 10, 90);
-            clear = Button("Clear", delegate { Bulk(false); }, 108, 80);
             login = Button("Sign out", delegate {
                 if (displayedLink != account.Link) { Refresh(); return; }
                 if (displayedLink != null) GUIUtility.systemCopyBuffer = displayedLink;
@@ -84,14 +80,6 @@ namespace QoLInc
                 Refresh();
             }, 0, 106);
             pages = ManagerUI.Label(panel.gameObject, 14, TextAnchor.MiddleCenter);
-            Refresh();
-        }
-
-        private void Bulk(bool add)
-        {
-            if (history || confirm || council.Enabled() || !Visible() || !QoLMeta.Playing()) return;
-            if (add) council.AddAll(GameSettings.Instance);
-            else council.ClearSelection();
             Refresh();
         }
 
@@ -108,12 +96,7 @@ namespace QoLInc
                 change(record);
                 confirm = false;
             }
-            else
-            {
-                council.RefreshDraft(GameSettings.Instance);
-                if (council.Selected.Count == 0) { Refresh(); return; }
-                confirm = true;
-            }
+            else confirm = true;
             Refresh();
         }
 
@@ -137,26 +120,9 @@ namespace QoLInc
             return cash != 0 ? cash : left.Company.ID.CompareTo(right.Company.ID);
         }
 
-        private void Bind(int i, Executive actor, float height)
+        private void Bind(int i, Executive actor)
         {
             SimulatedCompany company = actor.Company;
-            if (bound[i] == null || bound[i].Company != company || bound[i].Lead != actor.Lead)
-            {
-                // Never rebind an in-flight pointer press to another executive.
-                if (select[i] != null) UnityEngine.Object.Destroy(select[i].gameObject);
-                bound[i] = actor;
-                select[i] = ManagerUI.Button(stripes[i].gameObject, "Add", delegate {
-                    if (council.Enabled() || confirm || !Visible()) return;
-                    if (!council.Selected.Remove(company))
-                        council.Selected.Add(company);
-                    Refresh();
-                });
-            }
-            bool chosen = council.IsSelected(actor);
-            select[i].gameObject.SetActive(true);
-            select[i].interactable = !council.Enabled() && !confirm;
-            select[i].GetComponentInChildren<Text>().text = chosen ? "Selected" : "Add";
-            ManagerUI.Place(select[i], size.x - 124, (height - 28) / 2, 94, 26);
             people[i].text = company.Name + " · " + actor.Lead.FullName + "\n" +
                 String.Join(" · ", actor.Lead.PersonalityTraits ?? new string[0]);
             actions[i].text = company.Money.Currency() + " cash · " + actor.Lead.Creativity.ToString("P0") + " creativity" +
@@ -174,19 +140,16 @@ namespace QoLInc
                 account.Ready ? "Start Codex" : "Sign in";
             ManagerUI.Place(status, 268, 3, size.x - 278, 40);
             string logging = record ? " + local log" : "";
-            List<Executive> plans = history ? null : RivalCouncil.Executives(GameSettings.Instance);
-            bool editing = !history && !confirm && !council.Enabled();
-            if (editing) council.RefreshDraft(GameSettings.Instance);
+            List<Executive> plans = RivalCouncil.Executives(GameSettings.Instance);
             if (!history) plans.Sort(Compare);
-            int selected = council.Selected.Count;
-            toggle.interactable = council.Enabled() || account.CanCancel || (!account.Busy && (!account.Ready || selected > 0));
+            toggle.interactable = council.Enabled() || account.CanCancel || !account.Busy;
             string session = account.Login.RemovalPending ? " · Keyring save unconfirmed" :
                 !account.Login.Persistent ? " · Session only" : "";
-            string firms = selected == 1 ? "1 company" : selected + " companies";
-            status.text = confirm ? firms + " including future leads · " + CodexApi.Model + " · Monthly plan use until stopped" + logging +
-                "\nShare staff, plans, finances, R&D and markets with OpenAI? Game actions persist." :
+            string firms = plans.Count == 1 ? "1 executive" : plans.Count + " executives";
+            status.text = confirm ? "All current and future eligible rivals · " + CodexApi.Model + " · Monthly until stopped" + logging +
+                "\nUse your plan and share staff, plans, finances, R&D and markets with OpenAI? Actions persist." :
                 account.RemovalFailed ? "Could not confirm removal · Unlock the keyring and retry" :
-                account.Message ?? ((history || council.Enabled() ? firms : selected + "/" + plans.Count + " companies") + " · " +
+                account.Message ?? (firms + " · " +
                     (account.Ready ? CodexApi.Model + session + " · " + council.Status : "Sign in with ChatGPT · Remember via desktop keyring"));
             displayedLink = account.Link;
             login.GetComponentInChildren<Text>(true).text = displayedLink != null ? "Copy link" : "Sign out";
@@ -195,13 +158,7 @@ namespace QoLInc
             log.gameObject.SetActive(!confirm && !council.Enabled() && account.Ready);
             ManagerUI.Place(login, size.x - 110, size.y - 38, 100, 28);
             ManagerUI.Place(log, size.x - 224, size.y - 38, 106, 28);
-            addAll.gameObject.SetActive(!history);
-            clear.gameObject.SetActive(!history);
-            addAll.interactable = editing && selected < plans.Count;
-            clear.interactable = editing && selected > 0;
-            ManagerUI.Place(addAll, 10, size.y - 38, 90, 28);
-            ManagerUI.Place(clear, 108, size.y - 38, 80, 28);
-            List<SimulatedCompany> vacant = history ? null : council.Vacancies(GameSettings.Instance);
+            List<SimulatedCompany> vacant = history ? null : RivalCouncil.Vacancies(GameSettings.Instance);
             int count = history ? council.History.Count : plans.Count + vacant.Count;
             int total = Math.Max(1, (count + PageSize - 1) / PageSize);
             page = Math.Max(0, Math.Min(page, total - 1));
@@ -218,15 +175,14 @@ namespace QoLInc
                 float split = history || empty ? size.x - 20 : size.x * .41f;
                 ManagerUI.Place(people[i], 8, 0, split - 16, height - 2);
                 actions[i].gameObject.SetActive(!history && !empty && index < plans.Count);
-                if (select[i] != null) select[i].gameObject.SetActive(false);
                 if (empty) people[i].text = history ? "No decisions recorded yet." : "No independent rivals.";
                 else if (history) people[i].text = council.History[index];
                 else if (index >= plans.Count)
-                    people[i].text = vacant[index - plans.Count].Name + "\nSelected · Waiting for a lead designer";
+                    people[i].text = vacant[index - plans.Count].Name + "\nWaiting for a lead designer";
                 else
                 {
-                    ManagerUI.Place(actions[i], split, 0, size.x - split - 132, height - 2);
-                    Bind(i, plans[index], height);
+                    ManagerUI.Place(actions[i], split, 0, size.x - split - 28, height - 2);
+                    Bind(i, plans[index]);
                 }
             }
             float mid = size.x / 2;

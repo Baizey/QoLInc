@@ -39,7 +39,6 @@ namespace QoLInc
             for (int i = 0; i < 2; i++) firms[3].NewStock.Add(new NewStock { Seller = firms[3], Buyer = firms[2], Shares = 50 });
             RivalCouncil council = new RivalCouncil();
             SDateTime now = new SDateTime(0, 0, 0, 0, 90);
-            council.AddAll(game);
             council.Start(game, now);
             Meeting meeting = council.Pending;
             var briefs = Briefing.Build(meeting.Snapshot);

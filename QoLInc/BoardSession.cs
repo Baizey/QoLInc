@@ -131,12 +131,19 @@ namespace QoLInc
                 Decision decision = council.Finish(game, now, meeting, id, order, done ? turn.Failure : null);
                 if (decision != null && decision.Kind != "error") orders[id] = order;
             }
-            while (queue.Count > 0 && active.Count < CodexHttp.ConcurrentExecutives)
+            // Even while all slots are occupied, retire stale turns before a firm can
+            // regain eligibility. One pass keeps the remaining queue in FIFO order.
+            for (int remaining = queue.Count; remaining > 0; remaining--)
             {
                 uint id = queue.Dequeue();
                 if (!council.Authorized(game, meeting, id))
                 {
                     council.Finish(game, now, meeting, id, null, "Executive changed");
+                    continue;
+                }
+                if (active.Count >= CodexHttp.ConcurrentExecutives)
+                {
+                    queue.Enqueue(id);
                     continue;
                 }
                 Turn turn = new Turn(briefs[id], connect());

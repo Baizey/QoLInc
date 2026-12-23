@@ -5,10 +5,8 @@ namespace QoLInc
 {
     internal class RivalCouncil
     {
-        // A mandate follows this company, never a designer who leaves for another firm.
-        public readonly HashSet<SimulatedCompany> Selected = new HashSet<SimulatedCompany>();
         public List<string> History = new List<string>();
-        public string Status = "Select rivals";
+        public string Status = "Codex off";
         public Meeting Pending;
         private bool enabled;
         public bool Enabled() { return enabled; }
@@ -32,8 +30,7 @@ namespace QoLInc
 
         public void Load(WriteDictionary data)
         {
-            Stop("Select rivals");
-            Selected.Clear();
+            Stop("Codex off");
             lastMonth = data.Get("IntrigueMonth", -1);
             records = BoardRecord.Load(data);
             cooldown = new Dictionary<uint, int>(data.Get("IntrigueCooldown", new Dictionary<uint, int>()));
@@ -76,45 +73,13 @@ namespace QoLInc
             return list;
         }
 
-        // Only currently eligible firms can be added. Future firms require a new selection.
-        public void AddAll(GameSettings game)
-        {
-            if (Enabled() || !Available(game)) return;
-            Selected.Clear();
-            foreach (Executive actor in Executives(game)) Selected.Add(actor.Company);
-        }
-
-        public bool IsSelected(Executive actor)
-        {
-            return Selected.Contains(actor.Company);
-        }
-
-        public void RefreshDraft(GameSettings game)
-        {
-            if (Enabled() || !Available(game)) return;
-            PruneSelection(game);
-        }
-
-        private void PruneSelection(GameSettings game)
-        {
-            // An active mandate can span a vacancy. A draft can only show staffed firms.
-            Selected.RemoveWhere(delegate(SimulatedCompany company) {
-                return !EligibleCompany(game, company) || (!enabled && company.LeadDesigner == null);
-            });
-        }
-
-        public List<SimulatedCompany> Vacancies(GameSettings game)
+        public static List<SimulatedCompany> Vacancies(GameSettings game)
         {
             List<SimulatedCompany> vacant = new List<SimulatedCompany>();
-            if (Enabled() && Available(game))
-                foreach (SimulatedCompany company in Selected)
-                    if (company.LeadDesigner == null && EligibleCompany(game, company)) vacant.Add(company);
+            if (Available(game))
+                foreach (SimulatedCompany company in game.simulation.Companies.Values)
+                    if (EligibleCompany(game, company) && company.LeadDesigner == null) vacant.Add(company);
             return vacant;
-        }
-
-        public void ClearSelection()
-        {
-            if (!Enabled()) Selected.Clear();
         }
 
         public BoardRecord RecordFor(Executive actor)
@@ -136,7 +101,7 @@ namespace QoLInc
 
         public void Start(GameSettings game, SDateTime now)
         {
-            if (Enabled() || !Available(game) || Selected.Count == 0) return;
+            if (Enabled() || !Available(game)) return;
             enabled = true;
             Status = "Next meeting next month";
             Begin(game, now);
@@ -147,21 +112,20 @@ namespace QoLInc
             int month = Month(now);
             if (!Enabled() || month <= lastMonth || month == vacantMonth || (Pending != null && month <= Pending.Month)) return;
             if (!Available(game)) { Stop("Meeting unavailable"); return; }
-            PruneSelection(game);
-            if (Selected.Count == 0) { Stop("No eligible companies left"); return; }
-            List<Executive> participants = Executives(game).FindAll(IsSelected);
-            if (participants.Count == 0)
-            {
-                vacantMonth = month;
-                Pending = null;
-                Status = "Waiting for a lead designer";
-                return;
-            }
-            Pending = new Meeting(this, game, now, participants);
             foreach (uint id in new List<uint>(cooldown.Keys))
                 if (month >= cooldown[id] || !game.simulation.Companies.ContainsKey(id)) cooldown.Remove(id);
             foreach (uint id in new List<uint>(records.Keys))
                 if (!game.simulation.Companies.ContainsKey(id)) records.Remove(id);
+            // Confirmation covers the whole market. Freeze identities only for this meeting.
+            List<Executive> participants = Executives(game);
+            if (participants.Count == 0)
+            {
+                vacantMonth = month;
+                Pending = null;
+                Status = "Waiting for eligible rivals";
+                return;
+            }
+            Pending = new Meeting(this, game, now, participants);
             Status = "Waiting for " + participants.Count + " executives";
         }
 
@@ -169,10 +133,10 @@ namespace QoLInc
         {
             if (meeting == null || Pending != meeting || !Enabled() || !Available(game) || meeting.Completed.ContainsKey(id)) return false;
             Executive actor = meeting.Actor(id);
-            if (actor == null || !IsSelected(actor)) return false;
-            if (EligibleCompany(game, actor.Company)) return actor.CurrentLead();
-            // Revoke on detection, even if eligibility returns before other turns finish.
-            Selected.Remove(actor.Company);
+            if (actor == null || meeting.Revoked.Contains(id)) return false;
+            if (EligibleCompany(game, actor.Company) && actor.CurrentLead()) return true;
+            // A returning company or lead must wait for a fresh snapshot.
+            meeting.Revoked.Add(id);
             return false;
         }
 
@@ -203,9 +167,7 @@ namespace QoLInc
             if (meeting.Completed.Count == meeting.Count)
             {
                 Pending = null;
-                PruneSelection(game);
-                if (Selected.Count == 0) Stop("No eligible companies left");
-                else Status = "Monthly meetings active";
+                Status = "Monthly meetings active";
             }
             return decision;
         }

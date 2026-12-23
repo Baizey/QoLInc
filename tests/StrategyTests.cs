@@ -22,7 +22,7 @@ partial class IntrigueTests
     {
         SimulatedCompany owner = Rival(2, 80);
         SoftwareProduct p = Catalog(owner);
-        Start(owner);
+        Start();
         string report = Report();
         Check(report.Contains("financial\t2\t0\t0") && report.Contains("\t110000\t" + Meeting.Encode("Inc Inc")) &&
             report.Contains("\t30000\t92000\t100\t8000\t12000"), "Incomplete market briefing");
@@ -45,7 +45,6 @@ partial class IntrigueTests
         WriteDictionary data = new WriteDictionary();
         council.Save(data);
         council.Load(data);
-        council.Selected.Add(owner);
         council.Start(game, Date(3));
         Check(!Report().Contains("opportunity\t") && Report().Contains("project\t2\t") &&
             Report().Contains("financial\t2\t-10000\t2"), "Queue or interval not retained");
@@ -68,12 +67,11 @@ partial class IntrigueTests
         SimulatedCompany other = Rival(3, 10);
         other.Compatible = false;
         SoftwareProduct p = Catalog(owner);
-        Start(owner, other);
+        Start();
         Check(!Accepts(other.ID, Order("develop", 1, 0)) && !Accepts(other.ID, Order("reprice", 2, 9000)),
             "Cross-executive order");
         council.Stop("Test");
-        council.Selected.Clear();
-        Start(owner);
+        Start();
         p.Price = 90;
         Finish(0, owner.ID, Order("reprice", 2, 8500));
         Check(p.PriceChanges == 0, "Changed a stale price");

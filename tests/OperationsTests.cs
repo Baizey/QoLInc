@@ -25,7 +25,7 @@ partial class IntrigueTests
         owner.Cashflow["Salaries"] = new List<float> { -55, -66 };
         owner.Cashflow["Intercompany"] = new List<float> { 5000000 };
         owner.Cashflow["Bills"] = new List<float>();
-        Start(owner);
+        Start();
         string report = Report();
         Check(report.Contains("ledger\t2\t" + Meeting.Encode("Sales") + "\t0\t200\t2") &&
             report.Contains("ledger\t2\t" + Meeting.Encode("Salaries") + "\t-66\t-55\t2") &&
@@ -77,7 +77,7 @@ partial class IntrigueTests
     {
         SimulatedCompany owner = Rival(2, 80);
         SimulatedCompany.ProductPrototype project = ActiveProject(owner, Catalog(owner));
-        Start(owner);
+        Start();
         uint target = Target("launch");
         Map delay = Order("delay", target, 3);
         Map release = Order("release", target, 0);
@@ -122,12 +122,12 @@ partial class IntrigueTests
         SimulatedCompany owner = Rival(2, 5);
         Unlock(owner, Catalog(owner).Type);
         game.simulation.Researchers = 4;
-        Start(owner);
+        Start();
         Check(Target("research") == 0, "Exceeded research competition cap");
         council.Stop("Test");
         game.simulation.Researchers = 3;
         game.Unlocked = new string[] { "Audio" };
-        Start(owner);
+        Start();
         Map research = Order("research", Target("research"), 0);
         Check(Accepts(owner.ID, research) && owner.SpecResearch == null && !Report().Contains(Meeting.Encode("System")), "Research preview");
         game.simulation.TechLevels["Audio"][0].Year = 90;
@@ -171,7 +171,7 @@ partial class IntrigueTests
         Employee first = FreeAgent(owner, type);
         Employee second = FreeAgent(owner, type);
         first.LeadSpecializationFix.Clear();
-        Start(owner);
+        Start();
         Map order = Order("appoint", Target("candidate"), 0);
         Check(Accepts(owner.ID, order), "No qualified second candidate");
         first.LeadSpecializationFix[type.Name] = 1;
@@ -194,11 +194,11 @@ partial class IntrigueTests
         Employee incumbent = owner.LeadDesigner;
         Employee free = FreeAgent(owner, Catalog(owner).Type);
         incumbent.Handshake = true;
-        Start(owner);
+        Start();
         Check(Target("candidate") == 0, "Ignored protected incumbent");
         council.Stop("Test");
         incumbent.Handshake = false;
-        Start(owner);
+        Start();
         Map order = Order("appoint", Target("candidate"), 0);
         Check(Accepts(owner.ID, order) && free.UpfrontDemand == 0 && free.MyEmployer == null && owner.Money == 5000000, "Hiring preview");
         free.MyEmployer = game.MyCompany;
@@ -226,7 +226,7 @@ partial class IntrigueTests
         Check(owner.Searched && owner.LeadDesigner == free && free.MyEmployer == owner && incumbent.Dismissed && incumbent.Cleaned &&
             incumbent.MyEmployer == null && !game.simulation.FreeLeads.Contains(free) && owner.Money == 4918000,
             "Bad succession or hiring cost");
-        Check(council.Enabled() && council.Selected.Contains(owner) && council.Pending == null,
+        Check(council.Enabled() && council.Pending == null,
             "Appointment dropped the company or issued a second turn");
         council.Begin(game, Date(6));
         Executive successor = council.Pending.Actor(owner.ID);

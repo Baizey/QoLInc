@@ -16,7 +16,7 @@ partial class IntrigueTests
     {
         SimulatedCompany owner = Rival(2, 100);
         DistributionPlatform shop = Store(owner, .15f, .3f);
-        Start(owner);
+        Start();
         Check(!Report().Contains("continuity\t"), "Invented past strategy");
         string strategy = "Outlast Inc Inc through lower commissions until 1995.";
         string checkpoint = "Reach 35% by Q4.";
@@ -33,7 +33,6 @@ partial class IntrigueTests
                 WriteDictionary snapshot = new WriteDictionary();
                 council.Save(snapshot);
                 council.Load(snapshot);
-                council.Selected.Add(owner);
                 council.Start(game, Date(month));
                 Check(ReadField(Continuity()[2]) == strategy, "Plan did not survive reload");
             }
@@ -64,7 +63,7 @@ partial class IntrigueTests
     {
         SimulatedCompany owner = Rival(2, 100);
         DistributionPlatform shop = Store(owner, .15f, .3f);
-        Start(owner);
+        Start();
         Check(!Accepts(owner.ID, Plan("hold", 0, 0, "", "", "")), "Missing initial plan");
         Map malformed = Order("hold", 0, 0);
         malformed["note"] = "forged\nentry";
@@ -85,20 +84,19 @@ partial class IntrigueTests
         council.Save(snapshot);
         Finish(3, owner.ID, Plan("hold", 0, 0, "New direction", "New checkpoint", ""));
         council.Load(snapshot);
-        Start(owner);
+        Start();
         council.Begin(game, Date(4));
         Check(Continuity()[2] == stale[2], "Rewinding a save retained future plans");
         council.Stop("Test");
         owner.LeadDesigner = new Employee { Name = "Successor" };
-        Start(owner);
+        Start();
         council.Begin(game, Date(4));
         Check(!Report().Contains("continuity\t") && Report().Contains("financial\t2\t0\t0"), "Leaked predecessor plan");
         council.Stop("Test");
-        council.Selected.Clear();
         game.simulation.Companies.Remove(owner.ID);
         SimulatedCompany[] rivals = new SimulatedCompany[25];
         for (int i = 0; i < rivals.Length; i++) rivals[i] = Rival((uint)(i + 3), 30);
-        Start(rivals);
+        Start();
         council.Begin(game, Date(4));
         foreach (string invalid in new string[] { new String('a', 361), "bad\nplan", "bad\u2028plan", "\u200b", " x", "\t", "" })
             Check(!Accepts(rivals[5].ID, Plan("hold", 0, 0, invalid, "Review", "")), "Invalid plan accepted");
@@ -114,7 +112,7 @@ partial class IntrigueTests
     {
         SimulatedCompany owner = Rival(2, 100);
         SimulatedCompany other = Rival(3, 100);
-        Start(owner, other);
+        Start();
         Finish(0, owner.ID, Order("hold", 0, 0));
         Finish(0, other.ID, Order("hold", 0, 0));
         WriteDictionary snapshot = new WriteDictionary();
@@ -132,8 +130,6 @@ partial class IntrigueTests
         saved[2]["LastAttempt"] = "Bad\nentry";
         saved[2]["Actions"] = new List<string> { "Bad\nentry", null };
         council.Load(snapshot);
-        council.Selected.Add(owner);
-        council.Selected.Add(other);
         council.Start(game, Date(1));
         Check(!Report().Contains("forged") && !Report().Contains("continuity\t2\t") && Report().Contains("continuity\t3\t") &&
             council.RecordFor(new Executive(owner, game.simulation)).Minute.Contains("grow"), "Malformed record contaminated other leaders");
@@ -150,7 +146,7 @@ partial class IntrigueTests
         old["IntrigueCash"] = new Dictionary<uint, double> { { 2, 99999900 } };
         old["IntrigueObserved"] = new Dictionary<uint, int> { { 2, January } };
         council.Load(old);
-        Start(owner);
+        Start();
         council.Begin(game, Date(2));
         Check(!Report().Contains("continuity\t") && Report().Contains(Meeting.Encode("Original minute")) &&
             Report().Contains("financial\t2\t100\t2"), "Lost old minute or cash snapshot");

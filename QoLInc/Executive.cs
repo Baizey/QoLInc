@@ -33,7 +33,7 @@ namespace QoLInc
             }
         }
 
-        // Selection is company-wide, but each turn belongs to exactly one tenure.
+        // Each turn belongs to exactly one tenure.
         public bool CurrentLead()
         {
             return Object.ReferenceEquals(Company.LeadDesigner, Lead) && Lead.Hired.ToInt() == hired;
