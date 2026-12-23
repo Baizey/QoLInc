@@ -40,6 +40,8 @@ Each company's current lead gets an independent Codex conversation, company fina
 
 Confirm loads Harmony in memory. QoLInc verifies the reviewed simulation methods and first-launch rules before starting any meetings. An incompatible game build, another loaded Harmony copy or a conflict on these methods can block Start. Stop, reload, exit or mod deactivation revoke the override. QoLInc never writes game assemblies or changes the saved autonomy flag.
 
+During meetings, executives share one snapshot of market totals, leaders and share valuations. The game still rechecks live terms before settlement. While Corporate Intrigue is active on a compatible build, the employee and staff travel scans reuse temporary objects within each update. This optional optimization leaves scheduling, car occupancy, simulation speed and team settings unchanged.
+
 - During the session the game skips eligible rivals’ automatic product and add-on starts, own-catalog advertising, new research selection, annual store fee resets and voluntary lead replacement. Startup executives can commission their first title. No executive tool currently starts add-ons.
 - Projects commissioned and started in the same session rejoin the game’s work-offer and fan logic. Inherited queues retain ordinary queue behavior. The game still handles expenses, launches, existing research and patents, contracted advertising, product maintenance, ports, platform creation and distribution agreements, retirement, vacancy filling and insolvency.
 - Managed rivals skip automatic corporate buybacks, accumulation from corporate holders and profit-taking. Automatic market placement (including newly issued shares) skips corporate matches involving participants and retains private investor placement. Executives can buy a first position from private investors at the native market price without negotiating or spending issuer funds. Player purchases from private investors, founders, takeover defense and control resolution, compulsory liquidation and transfers keep their native paths.
@@ -128,7 +130,7 @@ The mod adjusts queued trips, not people at work or already on the bus. The game
 
 Run `bash check.sh` with Bash, Node 22.19+ and a .NET SDK, optionally passing the path to `Software Inc_Data/Managed`. This compiles the DLL against the installed assemblies in C# 3 mode and runs offline account, provider, scheduler and native action tests. No game files are distributed or modified.
 
-On Linux, `bash check.sh --patch-test` runs the packaged DLL in an isolated process under the installed game’s Mono using Python 3. It checks mod discovery, native first-launch binding, selective gates, research dispatch and removal over two sessions. It does not launch a game or open a save.
+On Linux, `bash check.sh --patch-test` runs the packaged DLL in an isolated process under the installed game’s Mono using Python 3. It checks mod discovery, native first-launch binding, selective gates, employee allocation guards, car occupancy, stock settlement, research dispatch and removal over two sessions. It does not launch a game or open a save.
 
 On Linux, `bash check.sh --wallet-test` runs separate save, restart, rotation and sign-out processes against a private D-Bus daemon and mock KWallet. It requires dbus-daemon, Python 3, dbus-python and PyGObject. It never uses the desktop wallet.
 

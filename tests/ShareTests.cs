@@ -10,6 +10,34 @@ partial class IntrigueTests
             .First(f => f[0] == "equity" && f[1] == actor.ID.ToString() && f[3] == side)[2]);
     }
 
+    void MarketSnapshot()
+    {
+        var buyer = Rival(2, 100);
+        var holder = Rival(3, 70);
+        var issuer = Rival(4, 50);
+        Stake(issuer, holder, 1000);
+        Stake(issuer, game.simulation.PrivateInvestors, 2000);
+        var first = Catalog(buyer);
+        first.Userbase = 80000; // tie with the later player release
+        var other = new SoftwareProduct { ID = 11, DevCompany = holder, Name = "Other",
+            Type = first.Type, Category = first.Category, Userbase = 500, PlayerArchived = true };
+        game.simulation.Products.Add(other);
+        Start();
+        string report = Report();
+        Check(issuer.Valuations == 1, "Repeated an issuer valuation for each participant or side");
+        Check(report.Contains("\t160500\t" + Meeting.Encode(buyer.Name) + "\t" + Meeting.Encode(first.Name)) &&
+            !report.Contains(Meeting.Encode(other.Name)), "Changed public totals, tie order or archived release visibility");
+        uint sell = EquityId(holder, "sell");
+        Check(Accepts(buyer.ID, Order("buy", 1, 10)) && Accepts(holder.ID, Order("sell", sell, 10)) &&
+            !Accepts(buyer.ID, Order("sell", sell, 10)), "Shared quote lost actor isolation");
+        issuer.Money = 60000000;
+        Check(council.Shares.PlayerQuotes(game, Date(0), true).Single().Price == 6000, "UI reused old meeting price");
+        first.Userbase = 1;
+        council.Begin(game, Date(1));
+        Check(issuer.Valuations == 3 && Report().Contains("\t80501\t" + Meeting.Encode(game.MyCompany.Name)) &&
+            Report().Contains("\t6000\t500\t10000"), "Stale market data on rollover");
+    }
+
     void ShareAuthority()
     {
         Company me = game.MyCompany;

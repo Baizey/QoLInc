@@ -22,6 +22,9 @@ domain = ptr(call('jit_init_version', ptr, b'patches', b'v4.0.30319'))
 # GameData reads Application.platform even for a single-player eligibility check.
 platform = c.CFUNCTYPE(c.c_int)(lambda: 13)  # RuntimePlatform.LinuxPlayer
 call('add_internal_call', None, b'UnityEngine.Application::get_platform', platform)
+# The roster fixture consists entirely of inactive actors awaiting travel.
+inactive = c.CFUNCTYPE(c.c_int, ptr)(lambda actor: 0)
+call('add_internal_call', None, b'UnityEngine.Behaviour::get_isActiveAndEnabled', inactive)
 args = [os.fsencode(arg) for arg in sys.argv[2:]]
 assembly = ptr(call('domain_assembly_open', ptr, domain, args[0]))
 if not assembly:

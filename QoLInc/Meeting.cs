@@ -76,6 +76,7 @@ namespace QoLInc
                     Row(output, "store", Encode(store.Owner.Name), Encode(store.Software.Name), store.MarketShare,
                         Executive.BasisPoints(store));
             desk = new ProductDesk(game.simulation);
+            var listings = new ShareDesk.Listings(council.Shares, now, null);
             foreach (Executive actor in participants)
             {
                 SimulatedCompany buyer = actor.Company;
@@ -88,7 +89,7 @@ namespace QoLInc
                     Encode(record.Minute));
                 record.Brief(output, actor, Month);
                 desk.Report(output, game, buyer, now);
-                council.Shares.Report(output, game, buyer, now, quotes);
+                council.Shares.Report(output, listings, buyer, quotes);
             }
             Snapshot = output.ToString();
         }

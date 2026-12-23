@@ -81,7 +81,9 @@ namespace QoLInc
 
         public bool Open(NewStock block, Company buyer)
         {
-            return pending.Exists(p => p.Quote.Block == block && p.Quote.Buyer == buyer);
+            foreach (ShareOffer offer in pending)
+                if (offer.Quote.Block == block && offer.Quote.Buyer == buyer) return true;
+            return false;
         }
 
         private IEnumerable<Company> Issuers()
@@ -98,40 +100,71 @@ namespace QoLInc
             if (Tradable(game, game.MyCompany, now)) yield return game.MyCompany;
         }
 
-        // The same listing rules serve both sides. Don't expose a buyer's
-        // private balance or loan reserve as an asking-price ceiling.
-        public List<ShareQuote> PlayerQuotes(GameSettings current, SDateTime now, bool buying)
+        // One synchronous read per meeting or UI refresh. Quotes are immutable:
+        // the two parties can share one, but never share their action targets.
+        internal sealed class Listings
         {
-            return Quotes(current, now, current.MyCompany, buying);
-        }
+            private readonly Dictionary<Company, List<ShareQuote>> bids = new Dictionary<Company, List<ShareQuote>>();
+            private readonly Dictionary<Company, List<ShareQuote>> sales = new Dictionary<Company, List<ShareQuote>>();
+            public readonly List<Company> Issuers;
+            public readonly Dictionary<Company, double> Prices = new Dictionary<Company, double>();
 
-        private List<ShareQuote> Quotes(GameSettings current, SDateTime now, Company actor, bool buying)
-        {
-            List<ShareQuote> quotes = new List<ShareQuote>();
-            if (!Tradable(current, actor, now)) return quotes;
-            List<Company> parties = new List<Company>(Parties(now));
-            foreach (Company issuer in Issuers())
+            public Listings(ShareDesk desk, SDateTime now, bool? playerBuying)
             {
-                if (!IssuerAvailable(issuer, game.MyCompany, now)) continue;
-                double price = issuer.GetShareWorth(true);
-                foreach (NewStock block in issuer.NewStock)
+                GameSettings game = desk.game;
+                Company player = game.MyCompany;
+                Issuers = new List<Company>(desk.Issuers());
+                if (Issuers.Count == 0) return;
+                var buyers = new List<Company>();
+                var leads = new Dictionary<Company, Executive>();
+                foreach (Company party in desk.Parties(now))
                 {
-                    if (block.Seller != issuer || block.Buyer == null || (block.Buyer == actor) == buying) continue;
-                    // The player's private purchases already have a native window.
-                    if (!parties.Contains(block.Buyer) && !(buying && actor != game.MyCompany && block.Buyer == game.simulation.PrivateInvestors)) continue;
-                    if (buying) List(quotes, now, actor, block, price);
-                    else foreach (Company buyer in parties)
-                        if (buyer != actor) List(quotes, now, buyer, block, price);
+                    bids.Add(party, new List<ShareQuote>());
+                    sales.Add(party, new List<ShareQuote>());
+                    if (party != player) leads.Add(party, new Executive((SimulatedCompany)party, game.simulation));
+                    if (playerBuying != true || party == player) buyers.Add(party);
+                }
+                foreach (Company issuer in Issuers)
+                {
+                    bool available = desk.IssuerAvailable(issuer, player, now);
+                    if (playerBuying.HasValue && !available) continue;
+                    double price = issuer.GetShareWorth(true);
+                    Prices.Add(issuer, price);
+                    if (!available) continue;
+                    bool rivalMarket = bids.ContainsKey(issuer);
+                    foreach (NewStock block in issuer.NewStock)
+                    {
+                        Company holder = block.Buyer;
+                        if (block.Seller != issuer || holder == null) continue;
+                        bool investors = holder == game.simulation.PrivateInvestors;
+                        if (!investors && !sales.ContainsKey(holder)) continue;
+                        if (playerBuying.HasValue && (holder == player) == playerBuying.Value) continue;
+                        foreach (Company buyer in buyers)
+                        {
+                            if (buyer == holder) continue;
+                            // Private player purchases stay in the native window.
+                            if (buyer == player ? investors : !rivalMarket) continue;
+                            if (desk.Open(block, buyer)) continue;
+                            var quote = new ShareQuote(game, desk.session, now, buyer, block, price, leads);
+                            if (quote.MaxShares == 0 || quote.MarketTotal(quote.MaxShares) == 0) continue;
+                            bids[buyer].Add(quote);
+                            if (!investors) sales[holder].Add(quote);
+                        }
+                    }
                 }
             }
-            return quotes;
+
+            public List<ShareQuote> For(Company actor, bool buying)
+            {
+                List<ShareQuote> rows;
+                return (buying ? bids : sales).TryGetValue(actor, out rows) ? rows : new List<ShareQuote>();
+            }
         }
 
-        private void List(List<ShareQuote> rows, SDateTime now, Company buyer, NewStock block, double price)
+        public List<ShareQuote> PlayerQuotes(GameSettings current, SDateTime now, bool buying)
         {
-            if (Open(block, buyer) || !IssuerAvailable(block.Seller, buyer, now)) return;
-            ShareQuote quote = new ShareQuote(game, session, now, buyer, block, price);
-            if (quote.MaxShares != 0 && quote.MarketTotal(quote.MaxShares) > 0) rows.Add(quote);
+            if (!Tradable(current, current.MyCompany, now)) return new List<ShareQuote>();
+            return new Listings(this, now, buying).For(current.MyCompany, buying);
         }
 
         public string Propose(GameSettings current, SDateTime now, Company sender, ShareQuote quote, uint shares, uint total)
@@ -298,24 +331,24 @@ namespace QoLInc
             }
         }
 
-        public void Report(StringBuilder output, GameSettings current, Company actor, SDateTime now, List<ShareTarget> targets)
+        public void Report(StringBuilder output, Listings listings, Company actor, List<ShareTarget> targets)
         {
             // A cooldown removes quotes, never knowledge of a position, including
             // a position in the player's company.
-            foreach (Company issuer in Issuers())
+            foreach (Company issuer in listings.Issuers)
             {
                 if (issuer == actor) continue;
                 double stake = issuer.GetCompanyShares(actor);
                 if (!(stake > 0 && stake <= 1)) continue;
-                double price = issuer.GetShareWorth(true);
+                double price = listings.Prices[issuer];
                 if (!Double.IsNaN(price) && !Double.IsInfinity(price))
                     Meeting.Row(output, "holding", actor.ID, Meeting.Encode(issuer.Name), stake, price, price * stake * issuer.Shares);
             }
-            foreach (ShareQuote quote in Quotes(current, now, actor, true))
+            foreach (ShareQuote quote in listings.For(actor, true))
                 new ShareTarget(actor, quote, null).Write(output, targets);
-            foreach (ShareQuote quote in Quotes(current, now, actor, false))
+            foreach (ShareQuote quote in listings.For(actor, false))
                 new ShareTarget(actor, quote, null).Write(output, targets);
-            foreach (ShareOffer offer in Pending(actor)) new ShareTarget(actor, offer.Quote, offer).Write(output, targets);
+            foreach (ShareOffer offer in Pending(actor)) new ShareTarget(actor, offer.Quote, offer).Write(output, targets, listings.Prices[offer.Quote.Issuer]);
             List<string> entries = Recent(actor);
             for (int i = 0; i < Math.Min(4, entries.Count); i++)
                 Meeting.Row(output, "tradeNews", actor.ID, Meeting.Encode(entries[i]));
