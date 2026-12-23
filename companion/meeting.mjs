@@ -98,12 +98,15 @@ export function request(settings, session) {
       actorId: uint(f[0]), category: text(f[1]), recognition: number(f[2]), totalUsers: number(f[3]),
       leader: text(f[4]), topProduct: text(f[5]), topUsers: number(f[6]), topPrice: number(f[7]),
     });
-    else if (tag === "release" && f.length === 10) snapshot.releases.push({
+    else if (tag === "release" && f.length === 13) snapshot.releases.push({
       actorId: uint(f[0]), id: uint(f[1]), category: text(f[2]), name: text(f[3]), users: number(f[4]),
       lifetimeUnits: number(f[5]), price: number(f[6]), minimum: uint(f[7]), maximum: uint(f[8]), subscription: flag(f[9]),
+      ...(f[10] === "" ? {} : { lastMonthUnits: number(f[10]) }),
+      ...(f[11] === "" ? {} : { priorMonthUnits: number(f[11]) }), lifetimeProfit: number(f[12]),
     });
-    else if (tag === "project" && f.length === 4) snapshot.projects.push({
+    else if (tag === "project" && f.length === 5) snapshot.projects.push({
       actorId: uint(f[0]), category: text(f[1]), name: text(f[2]), status: text(f[3]),
+      ...(f[4] === "" ? {} : { estimatedMonthlyCost: number(f[4]) }),
     });
     else if (tag === "opportunity" && f.length === 4) snapshot.opportunities.push({
       actorId: uint(f[0]), id: uint(f[1], 1), category: text(f[2]), predecessor: text(f[3]),

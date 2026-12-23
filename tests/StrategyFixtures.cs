@@ -8,6 +8,7 @@ partial class MarketSimulation
     public SoftwareType DigitalDistSoft = new SoftwareType();
     public List<SoftwareProduct> Products = new List<SoftwareProduct>();
     public IEnumerable<SoftwareProduct> GetAllProducts(bool archived) { return Products; }
+    public float GetIdealMarketPrice(SoftwareCategory category, bool subscription) { return subscription ? 8 : 100; }
     public SoftwareProduct GetProduct(uint id, bool mock, bool threaded, bool distribution)
     {
         return Products.Find(p => p.ID == id);
@@ -20,6 +21,11 @@ partial class MarketSimulation
 partial class SoftwareProduct
 {
     public SoftwareType Type;
+    public SoftwareProduct Sequel;
+    public FeatureBase[] Features = new FeatureBase[0];
+    public Dictionary<string, TechLevel> TechLevels = new Dictionary<string, TechLevel>();
+    public SDateTime Release;
+    public double RealQuality = 1;
     public float Price, OriginalPrice;
     public bool Traded, HasSequel, DesignerOwned;
     public Employee LeadDesigner;
@@ -29,7 +35,22 @@ partial class SoftwareProduct
     public bool ChangePrice(float value) { PriceChanges++; Price = value; return true; }
 }
 
-class FeatureBase { public string Spec; }
+class FeatureBase
+{
+    public string Spec;
+    public int? Unlock = null;
+    public Dictionary<string, int> SoftwareCategories = null;
+    public bool IsCompatible(string category) { return SoftwareCategories == null || SoftwareCategories.ContainsKey(category); }
+    public virtual bool IsForced(string category) { return false; }
+    public bool IsUnlocked(Dictionary<string, TechLevel> techs, SoftwareCategory category) { return !Unlock.HasValue; }
+}
+class SpecFeature : FeatureBase
+{
+    public bool Optional, CategoryOnly;
+    public bool Forced { get { return !Optional && !CategoryOnly; } }
+    public string[] Dependencies = new string[0];
+    public override bool IsForced(string category) { return !Optional; }
+}
 class TechLevel
 {
     public int Year;
@@ -45,7 +66,8 @@ static class Utilities
 partial class SoftwareCategory
 {
     public bool Hardware, Hidden;
-    public float Iterative = .8f;
+    public float Iterative = .8f, TimeScale = 1;
+    public double PerceivedValue(IList<FeatureBase> features, Dictionary<string, TechLevel> techs) { return 1; }
     public int UnlockYear;
     public bool IsUnlocked(int year) { return year >= UnlockYear; }
 }
@@ -55,17 +77,48 @@ class SoftwareType
     public string Name;
     public Dictionary<string, FeatureBase> Features = new Dictionary<string, FeatureBase>();
     public bool OSSpecific;
-    public int Designs;
+    public bool SupportsOS(string name) { return OSSpecific && name == "Computer"; }
+    public bool HasSpec(string spec)
+    {
+        foreach (FeatureBase feature in Features.Values)
+            if (feature is SpecFeature && feature.Spec == spec) return true;
+        return false;
+    }
+    public int Designs, ValidSpecChecks;
     public string[] Required = new string[0];
     public Dictionary<string, SoftwareCategory> Categories = new Dictionary<string, SoftwareCategory>();
     public bool IsUnlocked(int year) { return true; }
-    public bool ForceIssueBool(string category, Dictionary<string, SoftwareProduct> needs, SoftwareProduct[] os) { return false; }
-    public HashSet<string> GetValidSpecs(SoftwareProduct[] os) { return null; }
+    public bool ForceIssueBool(string category, Dictionary<string, SoftwareProduct> needs, SoftwareProduct[] os)
+    {
+        return ForceIssue(category, needs, os) != null;
+    }
+    public string ForceIssue(string category, Dictionary<string, SoftwareProduct> needs, SoftwareProduct[] os)
+    {
+        foreach (FeatureBase feature in Features.Values)
+            if (feature is SpecFeature && ((SpecFeature)feature).Forced && feature.IsCompatible(category) &&
+                ((SpecFeature)feature).Dependencies != null)
+                foreach (string key in ((SpecFeature)feature).Dependencies)
+                    if (!needs.ContainsKey(key)) return key;
+        return null;
+    }
+    public HashSet<string> GetValidSpecs(SoftwareProduct[] os)
+    {
+        ValidSpecChecks++;
+        if (os == null) return null;
+        HashSet<string> valid = new HashSet<string>();
+        foreach (FeatureBase feature in Features.Values)
+            if (Array.TrueForAll(os, p => Array.Exists(p.Features, f => f is SpecFeature && f.Spec == feature.Spec)))
+                valid.Add(feature.Spec);
+        return valid;
+    }
     public string[] GetNeeds(FeatureBase[] features, string category) { return Required; }
     public FeatureBase[] GenerateFeatures(float tolerance, SoftwareCategory category, Dictionary<string, SoftwareProduct> needs,
         Dictionary<string, TechLevel> techs, HashSet<string> specs, SDateTime now, double[] targets, Random rng, bool online)
     {
         Designs++;
+        if (specs != null)
+            foreach (FeatureBase f in Features.Values)
+                if (f.IsForced(category.Name) && f.IsUnlocked(techs, category) && !specs.Contains(f.Spec)) return null;
         return new FeatureBase[] { new FeatureBase() };
     }
     public float DevTime(FeatureBase[] features, SoftwareCategory category, Company company, Dictionary<string, TechLevel> techs,
@@ -123,11 +176,14 @@ partial class SimulatedCompany
     public bool CompatibleSoftware(string type, string category) { return Compatible; }
     public bool CanMakeSequel(SoftwareProduct p) { return !p.HasSequel && p.DevCompany == this; }
     public float GetReputation(SoftwareCategory category) { return .55f; }
+    public int NeedChoices, OSChoices;
+    public SoftwareProduct[] SelectedOS = null;
     public Dictionary<string, SoftwareProduct> ChooseNeeds(SoftwareType type, string name, SDateTime now)
     {
+        NeedChoices++;
         return new Dictionary<string, SoftwareProduct>();
     }
-    public SoftwareProduct[] ChooseOS(SoftwareType type, SDateTime now) { return null; }
+    public SoftwareProduct[] ChooseOS(SoftwareType type, SDateTime now) { OSChoices++; return SelectedOS; }
     public static Dictionary<string, TechLevel> PickTechs(SoftwareCategory category, SDateTime now,
         Dictionary<string, SoftwareProduct> needs, object framework, Company company) { return new Dictionary<string, TechLevel>(); }
     public static double[] PickMarketFocus(SoftwareCategory category, float accuracy, SDateTime now) { return new double[] { 1 }; }

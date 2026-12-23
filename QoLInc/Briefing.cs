@@ -169,21 +169,28 @@ namespace QoLInc
                         Require(f.Length == 9);
                         markets.Add(Json.Obj("actorId", owner, "category", Text(f[2]), "recognition", Number(f[3]),
                             "totalUsers", Number(f[4]), "leader", Text(f[5]), "topProduct", Text(f[6]),
-                            "topUsers", Number(f[7]), "topPrice", Number(f[8])));
+                            "topUsers", Number(f[7]), "topPrice", ExecutiveEconomics.DisplayPrice(Number(f[8]))));
                         break;
                     case "release":
-                        Require(f.Length == 11);
-                        releases.Add(Json.Obj("actorId", owner, "id", UInt(f[2]), "category", Text(f[3]), "name", Text(f[4]),
+                        Require(f.Length == 14);
+                        Map release = Json.Obj("actorId", owner, "id", UInt(f[2]), "category", Text(f[3]), "name", Text(f[4]),
                             "users", Number(f[5]), "lifetimeUnits", Number(f[6]), "price", Number(f[7]), "minimum", UInt(f[8]),
-                            "maximum", UInt(f[9]), "subscription", Flag(f[10])));
+                            "maximum", UInt(f[9]), "subscription", Flag(f[10]), "lifetimeProfit", Number(f[13]));
+                        if (f[11] != "") release.Add("lastMonthUnits", Number(f[11]));
+                        if (f[12] != "") release.Add("priorMonthUnits", Number(f[12]));
+                        releases.Add(release);
                         break;
                     case "project":
-                        Require(f.Length == 5);
-                        projects.Add(Json.Obj("actorId", owner, "category", Text(f[2]), "name", Text(f[3]), "status", Text(f[4])));
+                        Require(f.Length == 6);
+                        Map project = Json.Obj("actorId", owner, "category", Text(f[2]), "name", Text(f[3]), "status", Text(f[4]));
+                        if (f[5] != "") project.Add("estimatedMonthlyCost", Number(f[5]));
+                        projects.Add(project);
                         break;
                     case "opportunity":
                         Require(f.Length == 5);
-                        opportunities.Add(Json.Obj("actorId", owner, "id", Target(f[2]), "category", Text(f[3]), "predecessor", Text(f[4])));
+                        string predecessor = Text(f[4]);
+                        opportunities.Add(Json.Obj("actorId", owner, "id", Target(f[2]), "category", Text(f[3]),
+                            "projectType", predecessor == "" ? "new IP" : "sequel", "predecessor", predecessor));
                         break;
                     case "ledger":
                         Require(f.Length == 6);
@@ -232,6 +239,14 @@ namespace QoLInc
                         "research", research, "staff", staff, "candidates", candidates));
                 Rows active = research.Where(row => (long)((Map)row)["id"] == 0).ToList();
                 Map offers = Overview(stores, active);
+                Map balance = ledger.Cast<Map>().FirstOrDefault(row => (string)row["category"] == "Balance");
+                if (financial != null && balance != null && (long)balance["periods"] == 2)
+                {
+                    double change = (double)balance["latest"] - (double)balance["prior"];
+                    financial.Add("lastMonthCashChange", change);
+                    double cash = (double)actor["cash"];
+                    if (change < 0 && cash > 0) financial.Add("monthsAtLastCashBurn", Math.Round(cash / -change, 1));
+                }
                 Map opening = Json.Obj("month", month, "actor", actor, "overview", summary, "financial", financial,
                     "continuity", continuity, "projects", projects, "research", active,
                     "holdings", holdings.OrderByDescending(row => (double)((Map)row)["value"]).Take(8).ToList(),
@@ -313,7 +328,7 @@ namespace QoLInc
                         if (field.Key == "actorId" || field.Key == "buyer" || field.Key == "periods" ||
                             (field.Key == "prior" && (long)row["periods"] != 2)) continue;
                         string text = field.Value as string;
-                        if (text != null && text.Length > 64)
+                        if (key != "campaigns" && text != null && text.Length > 64)
                             entry[field.Key] = Char.IsHighSurrogate(text[62]) ? text.Substring(0, 62) + "\ufffd…" : text.Substring(0, 63) + "…";
                         else entry[field.Key] = field.Value;
                     }

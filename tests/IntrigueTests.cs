@@ -427,6 +427,7 @@ partial class IntrigueTests
         new IntrigueTests().MemorySafety();
         new IntrigueTests().RecordIsolation();
         new IntrigueTests().LegacyMinute();
+        new IntrigueTests().EconomicContext();
         new IntrigueTests().AccountsAndCampaigns();
         new IntrigueTests().ReleaseControl();
         new IntrigueTests().Research();
@@ -434,6 +435,7 @@ partial class IntrigueTests
         new IntrigueTests().HiringPoolChanges();
         new IntrigueTests().ProductStrategy();
         new IntrigueTests().ProductProtections();
+        new IntrigueTests().DevelopmentEligibility();
         new IntrigueTests().Consent();
         new IntrigueTests().Reject();
         new IntrigueTests().Stocks();

@@ -10,7 +10,7 @@ const decode = value => Buffer.from(value, "base64").toString();
 const category = encode("Audio Tool / Default");
 const product = encode("Écho\tPro\n2");
 const actor = n => ["actor", n, encode(`Company ${n}`), encode(`CEO ${n}`), "", 0.6, 0.9, 50000, 800, -1, ""];
-const release = ["release", 1, 21, category, product, 101, 202, 20.25, 1620, 2430, 0];
+const release = ["release", 1, 21, category, product, 101, 202, 20.25, 1620, 2430, 0, 10, 9, -200];
 const plan = {
   strategy: "Win audio users by 1993 with an affordable Écho sequel.",
   checkpoint: "Check demand in 06/1990.",
@@ -93,12 +93,12 @@ test("a looping executive exhausts only its own budget and gets no fallback acti
 test("decodes and scopes the product reports and treasuries for simultaneous independent turns", async () => {
   const batch = meeting(
     ["financial", 1, -104.25, 2], release, ["holding", 1, encode("Sonic"), 0.05, 250, 12500],
-    ["project", 1, category, encode("Studio"), encode("09/1990")],
+    ["project", 1, category, encode("Studio"), encode("09/1990"), ""],
     ["market", 1, category, 17.5, 800, encode("Tern"), encode("Mix"), 300, 14.95],
     ["opportunity", 1, 22, category, product],
     actor(2), ["financial", 2, 0, 0],
-    ["release", 2, 0, category, encode("Stream"), 50, 900, 2.5, 0, 0, 1],
-    ["project", 2, category, encode("Broadcast"), encode("queued")],
+    ["release", 2, 0, category, encode("Stream"), 50, 900, 2.5, 0, 0, 1, "", "", 300],
+    ["project", 2, category, encode("Broadcast"), encode("queued"), ""],
     ["opportunity", 2, 23, category, ""], ["opportunity", 2, 24, category, encode("Stream")],
   );
   assert.equal(batch.id, id);
@@ -134,7 +134,7 @@ test("decodes and scopes the product reports and treasuries for simultaneous ind
   assert.deepEqual(reports.get(1), {
     portfolio: {
       releases: [{ ...own, id: 21, name: decode(product), users: 101, lifetimeUnits: 202, price: 20.25,
-        minimum: 1620, maximum: 2430, subscription: false }],
+        minimum: 1620, maximum: 2430, subscription: false, lastMonthUnits: 10, priorMonthUnits: 9, lifetimeProfit: -200 }],
       projects: [{ ...own, name: "Studio", status: "09/1990" }],
     },
     research: {
@@ -146,7 +146,7 @@ test("decodes and scopes the product reports and treasuries for simultaneous ind
   assert.deepEqual(reports.get(2), {
     portfolio: {
       releases: [{ ...other, id: 0, name: "Stream", users: 50, lifetimeUnits: 900, price: 2.5,
-        minimum: 0, maximum: 0, subscription: true }],
+        minimum: 0, maximum: 0, subscription: true, lifetimeProfit: 300 }],
       projects: [{ ...other, name: "Broadcast", status: "queued" }],
     },
     research: { markets: [], opportunities: [{ ...other, id: 23, predecessor: "" }, { ...other, id: 24, predecessor: "Stream" }] },
@@ -325,7 +325,7 @@ test("rejects malformed, unowned and duplicate lead records in operating reports
 
 test("rejects malformed or unowned product and financial records", () => {
   for (const row of [
-    ["market", 1, category, "NaN", 1, "", "", 0, 0], ["project", 2, category, product, encode("queued")],
+    ["market", 1, category, "NaN", 1, "", "", 0, 0], ["project", 2, category, product, encode("queued"), ""],
     ["opportunity", 1, 0, category, ""], ["opportunity", 1, 1.5, category, ""],
     release.slice(0, -1), release.with(8, 24.3), release.with(10, 2),
     ["financial", 1, Infinity, 1], ["financial", 1, 500, -1],

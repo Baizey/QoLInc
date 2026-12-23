@@ -49,7 +49,7 @@ if $build; then
     printf 'Built %s/build/QoLInc.dll\n' "$PWD"
     exit
 fi
-"${compiler[@]}" "${base[@]}" "$prompt" -out:"$work/tests.exe" QoLInc/{ShiftClock,Arrivals,StaffPlan,StaffChanges,PatchQueue,Portfolio,StoreAccounts,Executive,BoardRecord,Meeting,ProductDesk,DevelopmentOrder,Operations,ResearchOrder,Appointment,RivalCouncil,Json,TokenVault,KdeWallet,CodexLogin,CodexHttp,CodexApi,Briefing,ExecutivePrompt,ExecutiveTurn,BoardSession,BoardJournal,ChatAccount}.cs tests/*.cs
+"${compiler[@]}" "${base[@]}" "$prompt" -out:"$work/tests.exe" QoLInc/{ShiftClock,Arrivals,StaffPlan,StaffChanges,PatchQueue,Portfolio,StoreAccounts,Executive,BoardRecord,Meeting,ProductDesk,DevelopmentOrder,Operations,ResearchOrder,Appointment,RivalCouncil,Json,TokenVault,KdeWallet,CodexLogin,CodexHttp,CodexApi,Briefing,ExecutiveEconomics,ExecutivePrompt,ExecutiveTurn,BoardSession,BoardJournal,ChatAccount}.cs tests/*.cs
 runner=(dotnet exec --runtimeconfig "$sdk/dotnet.runtimeconfig.json" "$work/tests.exe")
 if $rehearse; then
     node tests/rehearse.mjs "$@" -- "${runner[@]}" --rehearse

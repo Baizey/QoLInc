@@ -18,12 +18,12 @@ namespace QoLInc
         {
             string name = "Écho\tPro\nactor\t99";
             string pause = "resume\t8\t02/1990\tinspect_portfolio,list_investments\n";
-            string project = "project\t8\t\t" + Text(name) + "\t" + Text("queued") + "\n";
+            string project = "project\t8\t\t" + Text(name) + "\t" + Text("queued") + "\t\n";
             string rival = Text("RivalOnly");
             string snapshot = Month + Actor + pause + project +
                 "actor\t9\t" + rival + "\t\t\t0\t1\t10\t40\t1500\t\n" +
                 "continuity\t9\t" + rival + "\t\t\t\t\t\n" +
-                "project\t9\t\t" + rival + "\t\nquote\t8\t9\t" + rival + "\t\t30\t9\t100\t1\t0\n" +
+                "project\t9\t\t" + rival + "\t\t12345\nquote\t8\t9\t" + rival + "\t\t30\t9\t100\t1\t0\n" +
                 "continuity\t8\t" + Text("Grow") + "\t\t\t01/1990\t" + Text("Rejected") + "\t" + Text("New\nOld") + "\n" +
                 "financial\t8\t-1.25E+2\t2\nquote\t7\t8\t\t\t25\t5\t100\t1\t0\n";
             var all = Briefing.Build(snapshot);
@@ -50,12 +50,12 @@ namespace QoLInc
             foreach (int id in new int[] { 1, 2, 3, 4, 5, 1 })
             {
                 string target = "\t8\t" + id + "\t";
-                rows.Append("release" + target + "\t\t1\t1\t1\t1\t2\t0\n");
+                rows.Append("release" + target + "\t\t1\t1\t1\t1\t2\t0\t\t\t0\n");
                 rows.Append("opportunity" + target + "\t\nlaunch" + target + "\t" + Text("04/1990") + "\t1\t1\t1\t3\n");
                 rows.Append("campaign" + target + "\t0\t1\nresearch" + target + "\t1990\t" + Text("06/1990") + "\t0\t10\n");
                 rows.Append("candidate" + target + "30\t0.5\t100\t200\nquote\t" + id + "\t8\t" + Text("Issuer" + id) + "\t\t25\t1\t100\t1\t0\n");
             }
-            rows.Append("release\t9\t2\t\t\t50\t1\t1\t1\t2\t0\nquote\t2\t9\t\t\t25\t5\t100\t1\t0\n");
+            rows.Append("release\t9\t2\t\t\t50\t1\t1\t1\t2\t0\t\t\t0\nquote\t2\t9\t\t\t25\t5\t100\t1\t0\n");
             Briefing b = Briefing.Build(rows.ToString())[8];
             Map ops = (Map)b.Offers["inspect_operations"];
             foreach (Rows section in new Rows[] { (Rows)b.Offers["list_investments"], (Rows)((Map)b.Offers["inspect_portfolio"])["releases"],
@@ -69,7 +69,7 @@ namespace QoLInc
         private static void Summary()
         {
             string name = new string('A', 62) + "🎵 long";
-            string snapshot = Month + Actor + "release\t8\t0\t\t" + Text(name) + "\t900\t1000\t19.99\t0\t0\t1\n" +
+            string snapshot = Month + Actor + "release\t8\t0\t\t" + Text(name) + "\t900\t1000\t19.99\t0\t0\t1\t0\t\t-425\n" +
                 "store\t\t\t0.9\t1200\nstore\tVGVybg==\t\t0.1\t2000\n" +
                 "quote\t7\t8\t\t\t25\t1\t100\t8\t0\nquote\t8\t8\t\t\t25\t5\t100\t8\t0\n" +
                 "ledger\t8\t" + Text("Loans") + "\t-700\t0\t2\nledger\t8\t" + Text("Sales") + "\t0\t0\t1\n" +
@@ -87,6 +87,9 @@ namespace QoLInc
             Map release = Row(summary, "releases", 0), full = Row((Map)b.Offers["inspect_portfolio"], "releases", 0);
             Check((string)full["name"] == name && full.ContainsKey("actorId") && !release.ContainsKey("actorId") &&
                 ((string)release["name"]).Length <= 64 && Json.Write(summary).Contains("…"), "Unsafe or destructive compacting");
+            Check((double)release["lastMonthUnits"] == 0 && !release.ContainsKey("priorMonthUnits") &&
+                (double)release["lifetimeProfit"] == -425 && (string)Row(summary, "campaigns", 0)["name"] == name,
+                "Lost zero, invented missing units, or clipped a campaign verification name");
             Check((string)Row(summary, "stores", 0)["owner"] == "Tern" && (long)Row(summary, "investments", 0)["id"] == 8 &&
                 ((Rows)summary["investments"]).Count == 1 && (double)Row(b.Opening, "holdings", 7)["value"] == 3, "Wrong market ranking");
             Check((long)Row(summary, "opportunities", 0)["id"] == 10 && (long)Row(summary, "launches", 2)["id"] == 8 &&

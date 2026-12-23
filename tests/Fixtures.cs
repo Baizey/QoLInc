@@ -25,6 +25,10 @@ struct SDateTime
     public int ToInt() { return minutes + (Year * 12 + Month) * GameSettings.DaysPerMonth * 1440; }
     public static bool operator >(SDateTime a, SDateTime b) { return a.ToInt() > b.ToInt(); }
     public static bool operator <(SDateTime a, SDateTime b) { return a.ToInt() < b.ToInt(); }
+    public static SDateTime operator -(SDateTime end, SDateTime start)
+    {
+        return new SDateTime { Year = (end.ToInt() - start.ToInt()) / (12 * GameSettings.DaysPerMonth * 1440) };
+    }
     public static SDateTime operator +(SDateTime date, int months)
     {
         date.Month += months;
@@ -81,6 +85,7 @@ partial class SoftwareProduct
     public float ReviewScore, Income;
     public float GetLastDayIncome(bool gross) { return Income; }
     public bool SubscriptionBased;
+    public double Sum = 0, Loss = 0;
     public uint UnitSum, SubscriptionSum, TotalPhysical;
     public uint GetTotalPhysicalSales() { return TotalPhysical; }
     public List<int> Digital = new List<int>();
