@@ -180,11 +180,12 @@ namespace QoLInc
             if (!history) plans.Sort(Compare);
             int selected = council.Selected.Count;
             toggle.interactable = council.Enabled() || account.CanCancel || (!account.Busy && (!account.Ready || selected > 0));
-            string session = account.Ready && !account.Login.Persistent ? " · Session only" : "";
+            string session = account.Login.RemovalPending ? " · Keyring save unconfirmed" :
+                !account.Login.Persistent ? " · Session only" : "";
             string firms = selected == 1 ? "1 company" : selected + " companies";
             status.text = confirm ? firms + " including future leads · " + CodexApi.Model + " · Monthly plan use until stopped" + logging +
                 "\nShare staff, plans, finances, R&D and markets with OpenAI? Game actions persist." :
-                account.RemovalFailed ? "Unlock the keyring to remove the saved sign-in" :
+                account.RemovalFailed ? "Could not confirm removal · Unlock the keyring and retry" :
                 account.Message ?? ((history || council.Enabled() ? firms : selected + "/" + plans.Count + " companies") + " · " +
                     (account.Ready ? CodexApi.Model + session + " · " + council.Status : "Sign in with ChatGPT · Remember via desktop keyring"));
             displayedLink = account.Link;
