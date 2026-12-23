@@ -11,6 +11,7 @@ namespace QoLInc
     {
         public readonly SimulatedCompany Company;
 
+        public string Rejection { get; protected set; }
         public abstract bool Accepts(string kind, uint amount);
         public abstract string Execute(MarketSimulation market, SDateTime now, uint amount);
 
@@ -28,6 +29,7 @@ namespace QoLInc
         public uint Amount;
         public ShareQuote Quote;
         public ExecutiveOrder Instruction;
+        public string Rejection { get { return (Instruction == null ? null : Instruction.Rejection) ?? "unavailable or changed"; } }
     }
 
     // Only Snapshot (plain data) goes to workers. Live game references and

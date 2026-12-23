@@ -150,8 +150,9 @@ namespace QoLInc
             { "tool", new[] { "Unavailable executive tool" } },
             { "id", new[] { "Invalid tool call id" } },
             { "json", new[] { "Invalid JSON in tool arguments" } },
-            { "target", new[] { "Invalid action target" } },
-            { "amount", new[] { "Invalid action amount", "Action exceeds offer", "Unchanged store fee", "Invalid release price" } },
+            { "target", new[] { "Invalid action target", "Campaign product mismatch" } },
+            { "amount", new[] { "Invalid action amount", "Action exceeds offer", "Unchanged store fee", "Invalid release price",
+                "Price outside release range", "Unchanged release price" } },
             { "arguments", new[] { "Missing tool arguments", "Invalid tool arguments", "Invalid text in tool arguments",
                 "Missing board text", "Invalid board text" } },
             { "internal", new[] { "Invalid resumed report", "Invalid order" } }

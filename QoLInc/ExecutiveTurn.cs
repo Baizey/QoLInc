@@ -233,9 +233,13 @@ namespace QoLInc
                     (name == "delay" && amount > Number(row, "maxDelay")) || (name == "promote" && amount > Number(row, "maxBudget")))
                     throw new CodexFault("Action exceeds offer");
                 if (name == "promote" && (!(Get(args, "product") is string) || !Equals(Get(args, "product"), Get(row, "name"))))
-                    throw new CodexFault("Invalid action target");
-                if (name == "reprice" && (!Whole(Number(row, "minimum"), 0, amount) || !Whole(Number(row, "maximum"), amount, UInt32.MaxValue) ||
-                    !ExecutiveEconomics.ChangesPrice(Number(row, "price"), amount))) throw new CodexFault("Invalid release price");
+                    throw new CodexFault("Campaign product mismatch");
+                if (name == "reprice")
+                {
+                    if (!Whole(Number(row, "minimum"), 0, amount) || !Whole(Number(row, "maximum"), amount, UInt32.MaxValue))
+                        throw new CodexFault("Price outside release range");
+                    if (!ExecutiveEconomics.ChangesPrice(Number(row, "price"), amount)) throw new CodexFault("Unchanged release price");
+                }
                 return order;
             }
         }

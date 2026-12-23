@@ -20,6 +20,8 @@ partial class IntrigueTests
         SimulatedCompany owner = Rival(2, 1);
         SoftwareProduct p = Catalog(owner);
         p.Release = Date(11);
+        Check(!ExecutiveEconomics.ChangesPrice(100000.03125, 10000003) &&
+            !ExecutiveEconomics.ChangesPrice(900000, 90000001), "Accepted unchanged or unrepresentable game cents");
         p.Price = 81.62386f;
         p.Sum = 30000;
         p.Loss = 34000;

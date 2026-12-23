@@ -131,6 +131,15 @@ test("no comparison across replacement leads or skipped identities, no skipped c
   assert.equal(review.match(/UNCONFIRMED/g).length, 2);
 });
 
+test("replay distinguishes completed call durations from interrupted time and rejects inconsistent samples", () => {
+  const timed = fields => render(JSON.stringify({ event: "proposals", meetingId: first, source: "game", model,
+    turns: [{ ...turn(1), order: null, calls: 2, ...fields }] }));
+  assert.match(timed({ callMs: [12], interruptedCallMs: 42 }), /call times 12 ms · interrupted at 42 ms/);
+  assert.match(timed({ callMs: [0, 900] }), /call times 0, 900 ms/);
+  for (const invalid of [{ callMs: [2] }, { callMs: [1, -3] }, { callMs: [0], interruptedCallMs: "12" },
+    { interruptedCallMs: 2 }, { callMs: [1, 2], interruptedCallMs: 4 }]) assert.throws(() => timed(invalid));
+});
+
 test("replay rechecks the offer, actor, amount and report before showing success", () => {
   for (const corrupt of [
     t => { t.order.amount = 26; }, t => { t.reports = []; }, t => { t.reports[0].data[0].buyer = 2; },

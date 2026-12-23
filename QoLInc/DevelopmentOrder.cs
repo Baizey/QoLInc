@@ -71,7 +71,9 @@ namespace QoLInc
                 // GenerateFeatures skips tech-gated specs before checking OS support.
                 // Leave those uncertain cases to the actual design.
                 bool unconditional = !spec.Unlock.HasValue && spec.SoftwareCategories == null;
-                if (spec.Dependencies != null)
+                // ForceIssueBool checks globally forced features even before tech is picked.
+                // A category-only override can still be skipped by a technology gate.
+                if ((spec.Forced || unconditional) && spec.Dependencies != null)
                     foreach (string key in spec.Dependencies)
                     {
                         if (String.IsNullOrEmpty(key)) continue;
@@ -113,8 +115,6 @@ namespace QoLInc
             }
             return possible;
         }
-
-        public string Rejection { get; private set; }
 
         private string Reject(string reason)
         {
@@ -194,7 +194,7 @@ namespace QoLInc
                 Company.MakeTransaction(launch.Value, global::Company.TransactionCategory.Marketing, true, null, false);
                 return Reject("project could not be queued");
             }
-            return "Queued " + name + " · " + Category.GetPrettyName();
+            return "Queued " + name + " · " + Category.GetPrettyName() + (Product == null ? " · new IP" : " · sequel to " + Product.Name);
         }
     }
 }

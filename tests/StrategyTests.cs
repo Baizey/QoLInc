@@ -118,6 +118,13 @@ partial class IntrigueTests
         graphics.Optional = false;
         capable.RealQuality = 2;
         graphics.Dependencies = new string[] { "Tool" };
+        graphics.Unlock = 95;
+        graphics.CategoryOnly = true;
+        council.Stop("Test");
+        council.Start(game, Date(5));
+        Check(Report().Contains("opportunity\t"), "Blocked a tech-gated category override on a missing tool");
+        graphics.CategoryOnly = false;
+        graphics.Unlock = null;
         SoftwareProduct tool = new SoftwareProduct { Type = new SoftwareType { Name = "Tool" }, Category = computer,
             InHouse = true, DevCompany = game.MyCompany, Release = Date(0) };
         tool.TechLevels.Add("3D", new TechLevel());
@@ -142,6 +149,7 @@ partial class IntrigueTests
             council.History[0].Contains(failed.Result) && owner.ProjectQueue.Count == 0 && owner.Money == 80000000 &&
             owner.OSChoices == 2 && editor.Designs == 1, "Missing native mixed-OS rejection or charged for failure");
         council.Begin(game, Date(9));
+        Check(ReadField(Continuity()[6]).Contains("lack shared 3D support"), "Executive lost rejection reason next month");
         owner.SelectedOS = new SoftwareProduct[] { capable };
         Check(Finish(9, owner.ID, Order("develop", 1, 0)).Status == "applied" && owner.ProjectQueue.Count == 1 &&
             owner.Money == 79990000 && owner.OSChoices == 3, "Viable 3D Editor blocked or retried");

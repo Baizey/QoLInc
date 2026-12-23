@@ -14,7 +14,8 @@ namespace QoLInc
 
         public static bool ChangesPrice(double current, uint cents)
         {
-            return DisplayPrice(current) != DisplayPrice(cents / 100f);
+            double applied = DisplayPrice(cents / 100f);
+            return Math.Round(applied * 100) == cents && DisplayPrice(current) != applied;
         }
 
         // Keep exact quote evidence and integer-cent validation internal. Every model-facing

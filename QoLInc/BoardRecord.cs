@@ -128,7 +128,7 @@ namespace QoLInc
             string date = Operations.Date(now);
             if (action == null)
             {
-                lastAttempt = date + " · Rejected " + order.Kind + " (unavailable or changed). No action taken.";
+                lastAttempt = Event(date, "Rejected " + order.Kind + " (" + order.Rejection + "). No action taken.");
                 return;
             }
             lastAttempt = Event(date, action);

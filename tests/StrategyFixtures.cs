@@ -46,7 +46,8 @@ class FeatureBase
 }
 class SpecFeature : FeatureBase
 {
-    public bool Optional;
+    public bool Optional, CategoryOnly;
+    public bool Forced { get { return !Optional && !CategoryOnly; } }
     public string[] Dependencies = new string[0];
     public override bool IsForced(string category) { return !Optional; }
 }
@@ -94,7 +95,7 @@ class SoftwareType
     public string ForceIssue(string category, Dictionary<string, SoftwareProduct> needs, SoftwareProduct[] os)
     {
         foreach (FeatureBase feature in Features.Values)
-            if (feature is SpecFeature && feature.IsForced(category) && feature.IsCompatible(category) &&
+            if (feature is SpecFeature && ((SpecFeature)feature).Forced && feature.IsCompatible(category) &&
                 ((SpecFeature)feature).Dependencies != null)
                 foreach (string key in ((SpecFeature)feature).Dependencies)
                     if (!needs.ContainsKey(key)) return key;

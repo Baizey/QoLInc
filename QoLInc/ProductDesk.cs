@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 
 namespace QoLInc
@@ -57,8 +58,8 @@ namespace QoLInc
         public override string Execute(MarketSimulation market, SDateTime now, uint amount)
         {
             if (!Available(market) || !Accepts("reprice", amount) || !Product.ChangePrice(amount / 100f)) return null;
-            return Product.Name + " · $" + ExecutiveEconomics.DisplayPrice(price).ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
-                " → $" + (amount / 100.0).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+            return Product.Name + " · $" + ExecutiveEconomics.DisplayPrice(price).ToString("F2", CultureInfo.InvariantCulture) +
+                " → $" + ExecutiveEconomics.DisplayPrice(Product.Price).ToString("F2", CultureInfo.InvariantCulture);
         }
     }
 
@@ -144,7 +145,7 @@ namespace QoLInc
                             bool editable = price.Available(market);
                             if (editable) orders.Add(price);
                             Meeting.Row(output, "release", company.ID, editable ? orders.Count : 0, label,
-                                Meeting.Encode(product.Name), product.Userbase, Portfolio.Units(product), product.Price,
+                                Meeting.Encode(product.Name), product.Userbase, Portfolio.Units(product), product.Price.ToString("R", CultureInfo.InvariantCulture),
                                 editable ? price.Minimum : 0, editable ? price.Maximum : 0, product.SubscriptionBased ? 1 : 0,
                                 ExecutiveEconomics.Units(product, now, 1), ExecutiveEconomics.Units(product, now, 2),
                                 Math.Round(product.Sum - product.Loss));
@@ -156,7 +157,7 @@ namespace QoLInc
                     if (relevant)
                         Meeting.Row(output, "market", company.ID, label, company.GetReputation(category), users,
                             Meeting.Encode(leader == null ? "" : leader.DevCompany.Name), Meeting.Encode(leader == null ? "" : leader.Name),
-                            leader == null ? 0 : leader.Userbase, leader == null ? 0 : leader.Price);
+                            leader == null ? 0 : leader.Userbase, leader == null ? "0" : leader.Price.ToString("R", CultureInfo.InvariantCulture));
                 }
             }
             Operations.Report(output, orders, game, company, now);

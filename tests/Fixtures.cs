@@ -85,7 +85,6 @@ partial class SoftwareProduct
     public float ReviewScore, Income;
     public float GetLastDayIncome(bool gross) { return Income; }
     public bool SubscriptionBased;
-    public SDateTime Release = new SDateTime();
     public double Sum = 0, Loss = 0;
     public uint UnitSum, SubscriptionSum, TotalPhysical;
     public uint GetTotalPhysicalSales() { return TotalPhysical; }

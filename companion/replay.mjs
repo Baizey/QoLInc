@@ -81,11 +81,19 @@ function proposal({ briefing, order, reports, issue }) {
 const delta = new Intl.NumberFormat("en-US", { signDisplay: "exceptZero", maximumFractionDigits: 2 });
 const monthIndex = month => Number(month.slice(3)) * 12 + Number(month.slice(0, 2));
 
-function metrics({ briefing: { actor, counts }, reports, calls }) {
+function metrics({ briefing: { actor, counts }, reports, calls, callMs, interruptedCallMs }) {
   const facts = [`cash ${actor.cash}`, `fans ${actor.fans}`];
   if (calls !== undefined) {
     check(Number.isSafeInteger(calls) && calls > 0);
     facts.push(calls === 1 ? "1 call" : calls + " calls");
+  }
+  if (callMs !== undefined || interruptedCallMs !== undefined) {
+    const valid = ms => Number.isSafeInteger(ms) && ms >= 0;
+    const partial = interruptedCallMs !== undefined;
+    check(Array.isArray(callMs) && callMs.every(valid) && (!partial || valid(interruptedCallMs)));
+    check(callMs.length + Number(partial) === calls);
+    if (callMs.length) facts.push(`call times ${callMs.join(", ")} ms`);
+    if (partial) facts.push(`interrupted at ${interruptedCallMs} ms`);
   }
   if (Number.isFinite(actor.cut)) {
     facts.push(`cut ${actor.cut} bp`);
