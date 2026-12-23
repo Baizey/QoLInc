@@ -20,7 +20,7 @@ namespace QoLInc
 
     internal static class CodexHttp
     {
-        public const int ConcurrentExecutives = 12;
+        public const int ConcurrentExecutives = 24;
         public const string Responses = "https://chatgpt.com/backend-api/codex/responses";
 
         internal static void ConfigurePool(HttpWebRequest request)

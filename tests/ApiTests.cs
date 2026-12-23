@@ -75,11 +75,12 @@ namespace QoLInc
             {
                 api.ServicePoint.ConnectionLimit = 2;
                 CodexHttp.ConfigurePool(api);
-                Check(api.ServicePoint.ConnectionLimit == 12, "Executive pool throttled by per-host default");
-                api.ServicePoint.ConnectionLimit = 24;
+                Check(api.ServicePoint.ConnectionLimit == 24, "Executive pool throttled by per-host default");
+                const int higher = CodexHttp.ConcurrentExecutives + 1;
+                api.ServicePoint.ConnectionLimit = higher;
                 CodexHttp.ConfigurePool(api);
                 CodexHttp.ConfigurePool(auth);
-                Check(api.ServicePoint.ConnectionLimit == 24 && auth.ServicePoint.ConnectionLimit == authLimit &&
+                Check(api.ServicePoint.ConnectionLimit == higher && auth.ServicePoint.ConnectionLimit == authLimit &&
                     ServicePointManager.DefaultConnectionLimit == global, "Changed unrelated or larger connection limits");
             }
             finally { api.ServicePoint.ConnectionLimit = prior; }

@@ -2,7 +2,7 @@ import { isUtf8 } from "node:buffer";
 import { issueText, providerFault, TurnFault } from "./failures.mjs";
 import { decide, planLimits, validLine } from "./executive.mjs";
 
-export const concurrentExecutives = 12;
+export const concurrentExecutives = 24;
 const encode = s => Buffer.from(s).toString("base64");
 function text(s) {
   const bytes = Buffer.from(s, "base64");
