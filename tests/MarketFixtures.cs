@@ -1,14 +1,18 @@
 using System;
 using System.Collections.Generic;
 
+class Loan { public int Months; public double Monthly; }
+
 partial class GameSettings
 {
+    public List<Loan> Loans = new List<Loan>();
     public MarketSimulation simulation = new MarketSimulation();
     public bool IsNetworkMode, EditMode, CampaignMode, PreSimActive;
 }
 
 partial class MarketSimulation
 {
+    public Company PrivateInvestors = new Company();
     public bool SimulateCompanies = true;
     public Dictionary<uint, SimulatedCompany> Companies = new Dictionary<uint, SimulatedCompany>();
     public List<DistributionPlatform> DistributionPlatforms = new List<DistributionPlatform>();
@@ -36,12 +40,21 @@ partial class DistributionPlatform
 class NewStock
 {
     public Company Seller, Buyer;
+    public double ShareWorth { get { return Seller.GetShareWorth(true); } }
     public uint Shares;
 }
 
 partial class Company
 {
     public uint ID, Fans, Shares = 10000;
+    public SDateTime Founded = new SDateTime();
+    public int Trades;
+    public double GetShare()
+    {
+        double portion = 1;
+        foreach (NewStock block in NewStock) portion -= (double)block.Shares / Shares;
+        return portion;
+    }
     public bool Player, Bankrupt, Subsidiary;
     public int StockQuarantine;
     public SDateTime? TakeOver;
@@ -58,13 +71,15 @@ partial class Company
     public bool CanOwnStock(Company buyer) { return buyer.GetCompanyShares(this) == 0; }
     public bool TradeStock(Company buyer, uint shares, SDateTime time, double? offer, NewStock block)
     {
-        if (block.Seller != this || !NewStock.Contains(block) || block.Shares < shares || shares == 0 || offer != null)
+        if (block.Seller != this || !NewStock.Contains(block) || block.Shares < shares || shares == 0 || !offer.HasValue || offer.Value <= 0)
             throw new Exception("Invalid transfer");
-        double cost = GetShareWorth(true) * shares;
+        Trades++;
+        double cost = offer.Value;
         buyer.Money -= cost;
         block.Buyer.Money += cost;
         block.Shares -= shares;
         if (block.Shares == 0) NewStock.Remove(block);
+        if (buyer == this) { Shares -= shares; return true; }
         NewStock position = NewStock.Find(s => s.Buyer == buyer);
         if (position == null) NewStock.Add(new NewStock { Buyer = buyer, Seller = this, Shares = shares });
         else position.Shares += shares;

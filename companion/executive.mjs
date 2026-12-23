@@ -65,13 +65,13 @@ function line(description, maxLength, nonempty) {
 export function validEquityTerms({ side, ticket, shares, total, maxTotal, deadline }) {
   const uint = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
   if (![ticket, shares, total, maxTotal].every(uint)) return false;
-  if (side === "sell") return !ticket && !shares && !total && !maxTotal && deadline === "";
+  if (side === "sell" || side === "buy_private") return !ticket && !shares && !total && !maxTotal && deadline === "";
   return (side === "incoming" || side === "sent") && ticket > 0 && shares > 0 && total > 0 &&
     typeof deadline === "string" && /^(0[1-9]|1[0-2])\/\d{4}$/.test(deadline);
 }
 
 const investmentSides = new Map([
-  ["buy", undefined], ["sell", "sell"], ["accept", "incoming"], ["decline", "incoming"],
+  ["buy", undefined], ["buy_private", "buy_private"], ["sell", "sell"], ["accept", "incoming"], ["decline", "incoming"],
   ["counter", "incoming"], ["withdraw", "sent"],
 ]);
 
@@ -91,6 +91,7 @@ function investmentTools(rows, action) {
     }
   }
   const shares = { type: "integer", minimum: 1, maximum: 0xffffffff, description: "Shares, up to maxShares." };
+  offer("buy_private", "Buy immediately from private investors at up to the quote price.", shares);
   offer("buy", "Offer to buy from a quote (no side) at the rounded market total. No immediate transfer.", shares);
   offer("sell", "Offer to sell from a sell row at the rounded market total. No immediate transfer.", shares);
   offer("accept", "Accept an incoming proposal at its stated shares and total.");
@@ -193,7 +194,7 @@ function decision({ name: kind, arguments: args }, actor, reports) {
         (kind === "buy" ? row.buyer !== actor.id : row.actorId !== actor.id || !validEquityTerms(row))) {
       throw new TurnFault("quote");
     }
-    if ((kind === "buy" || kind === "sell") && (!Number.isInteger(row.maxShares) || amount > row.maxShares))
+    if ((kind === "buy" || kind === "buy_private" || kind === "sell") && (!Number.isInteger(row.maxShares) || amount > row.maxShares))
       throw new TurnFault("quote");
     if (kind === "counter" && (amount > row.maxTotal || amount === row.total)) throw new TurnFault("amount");
   }

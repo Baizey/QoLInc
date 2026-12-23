@@ -187,6 +187,7 @@ namespace QoLInc
             Map opening = Json.Obj("month", b["month"], "actor", b["actor"], "financial", b["financial"],
                 "continuity", b["continuity"], "projects", b["projects"], "research", b["research"],
                 "holdings", b["holdings"], "counts", b["counts"]);
+            if (b.ContainsKey("tradeNews")) opening.Add("tradeNews", b["tradeNews"]);
             List<Map> reports = new List<Map>();
             HashSet<string> seen = new HashSet<string>();
             if (!String.IsNullOrEmpty(consulted))
@@ -195,7 +196,7 @@ namespace QoLInc
             if (order != null && (uint)order["target"] != 0)
             {
                 string kind = (string)order["kind"];
-                string name = kind == "buy" ? "list_investments" : kind == "develop" ? "research_markets" :
+                string name = ShareTarget.Handles(kind) ? "list_investments" : kind == "develop" ? "research_markets" :
                     kind == "reprice" ? "inspect_portfolio" : "inspect_operations";
                 if (!seen.Contains(name)) reports.Add(Json.Obj("name", name, "data", brief.Offers[name]));
             }

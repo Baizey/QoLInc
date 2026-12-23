@@ -150,7 +150,12 @@ partial class IntrigueTests
         Check(block.Shares == 1800, "Stale holder or increased price");
         issuer.Money -= 1;
         council.Begin(game, Date(2));
-        Finish(2, buyer.ID, buy);
+        var listings = council.Shares.Pending(holder);
+        Check(listings.Count == 1 && listings[0].Total == 1500000 && issuer.Trades == 0, "Offer did not preserve the agreed quote");
+        uint target = EquityId(holder, "incoming");
+        Check(!Accepts(buyer.ID, Order("accept", target, 0)) && !Accepts(holder.ID, Order("accept", target, 1)) &&
+            !Accepts(holder.ID, Order("counter", target, 1500000)), "Allowed self acceptance or amended terms");
+        Check(Finish(2, holder.ID, Order("accept", target, 0)).Status == "applied", "Holder could not accept");
         Check(block.Shares == 1300 && buyer.Money == 198500000 && holder.Money == 11500000, "Bad purchase");
         council.Begin(game, Date(3));
         Check(!Accepts(buyer.ID, buy), "Cooldown ignored");
@@ -188,7 +193,7 @@ partial class IntrigueTests
         Check(!Quoted(buyer), "Exceeded stake limit");
         issuer.NewStock.RemoveAt(1);
         shares.Buyer = game.MyCompany;
-        Check(!Quoted(buyer), "Sold player shares");
+        Check(Quoted(buyer), "Could not propose buying player shares");
         shares.Buyer = holder;
         Stake(issuer, game.MyCompany, 5180);
         Check(!Quoted(buyer) && !Quoted(issuer) && council.Pending.Actor(issuer.ID) == null, "Managed a player-controlled rival");
@@ -256,7 +261,7 @@ partial class IntrigueTests
         string session = Guid.NewGuid().ToString("N");
         Console.WriteLine(RequestLine(session, test.council.Pending));
         test.ApplyReply(test.council, Date(0), session, Console.ReadLine());
-        Check(investor.Money == 399700000 && store.Cut == .14f &&
+        Check(investor.Money == 400000000 && test.council.Shares.Incoming(seller) == 1 && store.Cut == .14f &&
             test.council.History.Count == 8 && lab.SpecResearch.Spec == "Audio" && sound.Expense == 35000 &&
             sellerStudio.Money == 19965000 && mix.Price == 85 && echo.Price == 100 &&
             studio.ProjectQueue.Count == 1 && studio.ProjectQueue[0].SequelTo == echo &&
@@ -266,7 +271,7 @@ partial class IntrigueTests
         RivalCouncil resumed = new RivalCouncil();
         resumed.Load(saved);
         Check(!resumed.Enabled(), "Restored consent with strategy");
-        issuer.Money = 35000000; // Price changed while all trade participants are cooling down.
+        issuer.Money = 35000000; // Reload drops unsigned offers; the market now quotes a new price.
         resumed.Start(test.game, Date(1));
         Console.WriteLine(RequestLine(session, resumed.Pending));
         test.ApplyReply(resumed, Date(1), session, Console.ReadLine());
@@ -299,8 +304,8 @@ partial class IntrigueTests
         successor.LeadDesigner = new Employee { Name = "Replacement" };
         Check(Finish(0, successor.ID, hold).Status == "skipped" && council.Pending == meeting,
             "Successor participated or blocked another executive");
-        Check(Finish(0, buyer.ID, Order("buy", 1, 100)).Status == "applied" && buyer.Money == 199700000 &&
-            seller.Money == 10300000 && meeting.Completed.Count == 5 &&
+        Check(Finish(0, buyer.ID, Order("buy", 1, 100)).Status == "applied" && buyer.Money == 200000000 &&
+            seller.Money == 10000000 && council.Shares.Incoming(seller) == 1 && meeting.Completed.Count == 5 &&
             council.Pending == null && council.Enabled(),
             "Missing last turn or incorrect balances");
         council.Begin(game, Date(1));
@@ -445,6 +450,10 @@ partial class IntrigueTests
         new IntrigueTests().Consent();
         new IntrigueTests().Reject();
         new IntrigueTests().Stocks();
+        new IntrigueTests().PlayerShares();
+        new IntrigueTests().ShareAuthority();
+        new IntrigueTests().ShareSales();
+        new IntrigueTests().FirstPosition();
         new IntrigueTests().Protections();
         Console.WriteLine("Passed: executive consent, accounts, launches, campaigns, research, succession, development, pricing, investments, stale orders and reloads.");
     }

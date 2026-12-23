@@ -5,6 +5,9 @@ namespace QoLInc
 {
     internal class RivalCouncil
     {
+        public readonly ShareDesk Shares;
+        public RivalCouncil() { Shares = new ShareDesk(this); }
+
         public List<string> History = new List<string>();
         public string Status = "Codex off";
         public Meeting Pending;
@@ -20,6 +23,7 @@ namespace QoLInc
         // to send game data or use a ChatGPT subscription.
         public void Save(WriteDictionary data)
         {
+            Shares.Save(data);
             if (lastMonth < 0 && History.Count == 0 && records.Count == 0) return;
             data["IntrigueMonth"] = lastMonth;
             Dictionary<uint, WriteDictionary> saved = new Dictionary<uint, WriteDictionary>();
@@ -33,6 +37,7 @@ namespace QoLInc
         public void Load(WriteDictionary data)
         {
             Stop("Codex off");
+            Shares.Load(data);
             lastMonth = data.Get("IntrigueMonth", -1);
             records = BoardRecord.Load(data);
             cooldown = new Dictionary<uint, int>(data.Get("IntrigueCooldown", new Dictionary<uint, int>()));
@@ -45,13 +50,18 @@ namespace QoLInc
                 game.MyCompany != null && game.simulation != null && game.simulation.SimulateCompanies;
         }
 
-        private static bool EligibleCompany(GameSettings game, SimulatedCompany company)
+        private static bool Independent(GameSettings game, SimulatedCompany company)
         {
             SimulatedCompany current;
             return company != null && company != game.MyCompany && !company.Player && !company.Bankrupt &&
-                !company.IsSubsidiary() && company.Autonomous && !company.CampaignProtected && !company.TakeOver.HasValue &&
+                !company.IsSubsidiary() && !company.CampaignProtected && !company.TakeOver.HasValue &&
                 game.simulation.Companies.TryGetValue(company.ID, out current) &&
-                Object.ReferenceEquals(current, company) && company.GetCompanyShares(game.MyCompany) < .5;
+                Object.ReferenceEquals(current, company);
+        }
+
+        private static bool EligibleCompany(GameSettings game, SimulatedCompany company)
+        {
+            return Independent(game, company) && company.Autonomous && company.GetCompanyShares(game.MyCompany) < .5;
         }
 
         private static bool Eligible(GameSettings game, SimulatedCompany company)
@@ -77,11 +87,24 @@ namespace QoLInc
             return !project.InHouse && !project.PrintDeal && !project.IsInDeal();
         }
 
-        public bool Tradable(GameSettings game, SimulatedCompany company, int month)
+        public bool StockAvailable(SimulatedCompany company, int month)
         {
             int ready;
-            return Eligible(game, company) && company.StockQuarantine <= 0 &&
+            return company.StockQuarantine <= 0 &&
                 (!cooldown.TryGetValue(company.ID, out ready) || month >= ready);
+        }
+
+        // The player may still acquire remaining blocks after reaching 50%.
+        // This does not enroll the issuer or give its executives any authority.
+        public bool PassiveIssuer(GameSettings game, SimulatedCompany company, int month)
+        {
+            return Independent(game, company) && StockAvailable(company, month);
+        }
+
+        internal void Settled(ShareQuote quote, SDateTime now)
+        {
+            foreach (Company party in new[] { quote.Buyer, quote.Holder, quote.Issuer })
+                if (party is SimulatedCompany) cooldown[party.ID] = Month(now) + 3;
         }
 
         public static List<Executive> Executives(GameSettings game)
@@ -114,6 +137,7 @@ namespace QoLInc
         public void Stop(string reason)
         {
             enabled = false;
+            Shares.Stop();
             commissions.Clear();
             vacantMonth = -1;
             Pending = null;
@@ -124,6 +148,7 @@ namespace QoLInc
         {
             if (Enabled() || !Available(game)) return;
             enabled = true;
+            Shares.Start(game);
             Status = "Next meeting next month";
             Begin(game, now);
         }
@@ -143,6 +168,7 @@ namespace QoLInc
                 if (!game.simulation.Companies.TryGetValue(id, out owner) || !Controls(game, owner) ||
                     !owner.ProjectQueue.Contains(commissions[id])) commissions.Remove(id);
             }
+            Shares.Refresh(game, now);
             // Confirmation covers the whole market. Freeze identities only for this meeting.
             List<Executive> participants = Executives(game);
             if (participants.Count == 0)
@@ -213,12 +239,7 @@ namespace QoLInc
             else if (order.Kind == "hold") action = "Held";
             else if (order.Kind == "cut" && actor.SetCut(game, order.Amount))
                 action = "Fee → " + (order.Amount / 10000.0).ToString("P2");
-            else if (order.Kind == "buy" && order.Quote.Execute(this, game, actor, order.Amount, now))
-            {
-                ShareQuote quote = order.Quote;
-                cooldown[company.ID] = cooldown[quote.Issuer.ID] = cooldown[quote.Holder.ID] = lastMonth + 3;
-                action = "Bought " + order.Amount + " shares of " + quote.Issuer.Name + " from " + quote.Holder.Name;
-            }
+            else if (order.Equity != null) action = order.Equity.Execute(Shares, game, now, order);
             if (order.Kind != "error")
             {
                 BoardRecord record = RecordFor(actor);

@@ -36,7 +36,7 @@ const incoming = [...sell.slice(0, 2), 3, "incoming", ...sell.slice(4, 12), 81, 
 const sent = [...incoming.slice(0, 2), 4, "sent", ...incoming.slice(4, 12), 82, 10, 550, 0, "04/1990"];
 
 test("investment actions require a matching actor, side, row id and quantity or whole-dollar total", async () => {
-  const { snapshot } = meeting(["quote", 1, 1, product, encode("A"), 50.5, 12, 1000, 900, 0.1], sell, incoming, sent,
+  const { snapshot } = meeting(["quote", 1, 1, product, encode("A"), 50.5, 12, 1000, 900, 0.1], sell, incoming, sent, sell.with(2, 5).with(3, "buy_private"),
     ["tradeNews", 1, encode("Settled")], ["tradeNews", 1, encode("Expired")], actor(2),
     ["tradeNews", 2, encode("Private")], ["equity", 2, ...incoming.slice(2)]);
   const run = (name, target, amount) => convene(snapshot, async ({ messages, tools }) => {
@@ -48,11 +48,11 @@ test("investment actions require a matching actor, side, row id and quantity or 
       return reply(call("list_investments"));
     }
     const rows = JSON.parse(messages.at(-1).content[0].text);
-    assert.deepEqual(rows.map(row => row.id), [1, 2, 3, 4]);
+    assert.deepEqual(rows.map(row => row.id), [1, 2, 3, 4, 5]);
     assert.equal(rows[2].buyerName, "B");
     return reply(call(name, { ...plan, note: "Test terms.", target, ...(amount === undefined ? {} : { amount }) }));
   }, undefined, true);
-  for (const [kind, target, amount] of [["buy", 1, 12], ["sell", 2, 12], ["accept", 3], ["decline", 3],
+  for (const [kind, target, amount] of [["buy", 1, 12], ["buy_private", 5, 12], ["sell", 2, 12], ["accept", 3], ["decline", 3],
     ["counter", 3, 600], ["withdraw", 4]]) {
     const { turns, payload, failures } = await run(kind, target, amount);
     assert.deepEqual(failures, []);
@@ -64,7 +64,7 @@ test("investment actions require a matching actor, side, row id and quantity or 
       assert.throws(reviewTurn);
     }
   }
-  for (const args of [["buy", 2, 1], ["sell", 1, 1], ["sell", 2, 13], ["accept", 4], ["accept", 3, 0],
+  for (const args of [["buy_private", 1, 1], ["buy_private", 5, 13], ["buy", 5, 1], ["buy", 2, 1], ["sell", 1, 1], ["sell", 2, 13], ["accept", 4], ["accept", 3, 0],
     ["withdraw", 3], ["decline", 81], ["counter", 3, 0], ["counter", 3, 505], ["counter", 3, 601],
     ["counter", 3, 505.5], ["counter", 4, 1]]) assert.equal((await run(...args)).turns[0].order, null);
 });

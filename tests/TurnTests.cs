@@ -159,6 +159,18 @@ namespace QoLInc
         private static void Offers()
         {
             Briefing brief = Brief();
+            var trades = (List<object>)brief.Offers["list_investments"];
+            trades.Add(Json.Obj("id", 20L, "side", "buy_private", "maxShares", 4L));
+            trades.Add(Json.Obj("id", 21L, "side", "incoming", "total", 2500L, "maxTotal", 3000L));
+            trades.Add(Json.Obj("id", 22L, "side", "sent"));
+            trades.Add(Json.Obj("id", 23L, "side", "sell", "maxShares", 4L));
+            trades.Add(Json.Obj("id", 24L, "side", "incoming", "total", 2500L, "maxTotal", 2000L));
+            foreach (Map action in new[] { Order("accept", 21, null), Order("counter", 21, 3000), Order("decline", 21, null),
+                Order("buy_private", 20, 4), Order("sell", 23, 4), Order("withdraw", 22, null), Order("counter", 24, 2000) })
+                Check(Play(brief, action).Count == 7, "Incomplete negotiation");
+            foreach (Map action in new[] { Order("accept", 22, null), Order("accept", 24, null), Order("decline", 1, null),
+                Order("withdraw", 21, null), Order("counter", 21, 2500), Order("counter", 21, 3001), Order("sell", 23, 5),
+                Order("buy_private", 1, 1), Order("buy_private", 20, 5), Order("buy", 20, 1), Order("buy", 23, 1), Order("counter", 22, 2500), Order("accept", 21, 2500) }) Reject(brief, action);
             foreach (Map action in new Map[] { Order("buy", 1, 25), Order("reprice", 2, 16.00), Order("develop", 3, null), Order("release", 4, null),
                 Order("delay", 5, 1), Order("promote", 6, 50), Order("research", 7, null), Order("appoint", 8, null), Order("cut", null, 500) })
                 Check(Play(brief, action).Count == 7, "Incomplete direct order");

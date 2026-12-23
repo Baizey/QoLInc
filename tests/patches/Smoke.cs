@@ -126,8 +126,57 @@ class Smoke
             Check(rival.Shares == 501 && sale.Shares == 398, "Forced exemption leaked");
             typeof(Company).GetMethod("ClearStock", Instance).Invoke(player, new object[] { default(SDateTime) });
             Check(rival.Shares == 899 && sale.Shares == 0, "Compulsory disposal filtered");
+            Negotiate(game, issuer, bidder, rival);
         }
         GameSettings.Instance = null;
+    }
+
+    static object Invoke(object target, string name, params object[] args)
+    {
+        return target.GetType().GetMethod(name, Instance).Invoke(target, args);
+    }
+
+    static void Negotiate(GameSettings game, SimulatedCompany issuer, SimulatedCompany holder, NewStock block)
+    {
+        UnityEngine.Debug.unityLogger.logEnabled = false;
+        MarketSimulation market = game.simulation;
+        Company player = game.MyCompany;
+        market.Companies.Add(issuer.ID, issuer);
+        typeof(MarketSimulation).GetField("SimulateCompanies").SetValue(market, true);
+        foreach (Company party in new Company[] { player, issuer, holder })
+        {
+            typeof(Company).GetField("Name").SetValue(party, "Firm " + party.ID);
+            if (party == player) continue;
+            typeof(SimulatedCompany).GetField("_autonomous", Instance).SetValue(party, true);
+            ((SimulatedCompany)party).LeadDesigner = Blank<Employee>();
+        }
+        object council = Activator.CreateInstance(Find("QoLInc").GetType("QoLInc.RivalCouncil"), true);
+        council.GetType().GetField("enabled", Instance).SetValue(council, true);
+        object desk = council.GetType().GetField("Shares").GetValue(council);
+        Invoke(desk, "Start", game);
+        SDateTime now = default(SDateTime);
+        // Blank Unity objects compare equal to null. Only the liveness check
+        // runs here; no engine functions are called with this fixture.
+        typeof(UnityEngine.Object).GetField("m_CachedPtr", Instance).SetValue(game, new IntPtr(1));
+        var quotes = (System.Collections.IList)Invoke(desk, "PlayerQuotes", game, now, true);
+        object quote = quotes.Cast<object>().Single(q => q.GetType().GetField("Block").GetValue(q) == block);
+        double cash = player.Money, proceeds = holder.Money;
+        uint held = block.Shares;
+        Check(Invoke(desk, "Propose", game, now, player, quote, 13u, 11999u) != null &&
+            player.Money == cash && block.Shares == held, "Cash or stock moved on proposal");
+        object first = ((System.Collections.IList)Invoke(desk, "Pending", holder))[0];
+        Check(Invoke(desk, "Reply", game, now, holder, first, "counter", 12345u) != null &&
+            Invoke(desk, "Reply", game, now, holder, first, "accept", 0u) == null, "Superseded bid");
+        object counter = ((System.Collections.IList)Invoke(desk, "Pending", player))[0];
+        Check(Invoke(desk, "Reply", game, now, player, counter, "accept", 0u) != null &&
+            player.Money == cash - 12345 && holder.Money == proceeds + 12345 && block.Shares == held - 13 &&
+            issuer.NewStock.Any(s => s.Buyer == player && s.Shares == 13) &&
+            Invoke(desk, "Reply", game, now, player, counter, "accept", 0u) == null, "Negotiated native settlement");
+        WriteDictionary root = new WriteDictionary();
+        Invoke(desk, "Save", root);
+        byte[] bytes = AltSerialize.Serializer.Serialize(new[] { root }, false);
+        Invoke(desk, "Load", ((WriteDictionary[])AltSerialize.Serializer.Deserialize(bytes, 0))[0]);
+        Check(((List<string>)Invoke(desk, "Recent", holder)).Single().Contains("12,345"), "Trade history round trip");
     }
 
     static int Main(string[] args)
@@ -148,6 +197,7 @@ class Smoke
             Func<SimulatedCompany, SimulatedCompany.ProductPrototype, bool> policy =
                 delegate(SimulatedCompany c, SimulatedCompany.ProductPrototype start) { checks++; return c == firm && start == null; };
             Company local = Blank<Company>();
+            local.ForceBuyStocksFrom = true;
             local.Player = local.LocalPlayer = true;
             NewStock block = new NewStock { Buyer = firm, Seller = other, Shares = 17 };
             Action confirm = OldConfirmation(block, local);
@@ -184,7 +234,7 @@ class Smoke
                 Check((int)Gate("OwnCount", 4, firm) == 0 && (int)Gate("OwnCount", 4, other) == 4, "Campaign filter");
                 Check(Gate("Buyback", firm, other) == null && Gate("Buyback", other, firm) == null, "Company buyback");
                 Check(!(bool)Gate("Accumulate", other, firm) && !(bool)Gate("Accumulate", firm, other) &&
-                    (bool)Gate("Accumulate", investors, firm), "Private investors or company sale");
+                    !(bool)Gate("Accumulate", local, firm) && (bool)Gate("Accumulate", investors, firm), "Private investors or company sale");
                 MethodInfo research = typeof(SimulatedCompany).GetMethod("SimulateTechResearch", Instance);
                 checks = 0;
                 Check((bool)research.Invoke(firm, new object[] { default(SDateTime), new HashSet<string>() }) &&
@@ -213,7 +263,7 @@ class Smoke
                 Check((bool)Gate("Autonomous", firm) && (int)Gate("OwnCount", 4, firm) == 4 &&
                     (bool)Gate("Accumulate", other, firm), "Control survived Stop");
             }
-            Console.WriteLine("Passed: bundled Mono discovery, startup binding, strategy guards, stock UI, private and compulsory settlement, real research and two patch cycles.");
+            Console.WriteLine("Passed: bundled Mono discovery, startup binding, strategy guards, stock UI, negotiated/private/compulsory transfers, saved outcomes, real research and two patch cycles.");
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }

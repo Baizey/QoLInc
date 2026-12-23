@@ -243,6 +243,10 @@ namespace QoLInc.Patches
 
         private static bool Accumulate(Company holder, SimulatedCompany buyer)
         {
+            // A player can also be the selling shareholder. ForceBuyStocksFrom
+            // is not consent for an executive to take their block.
+            Func<Company, bool> check = participates;
+            if (check != null && check(holder)) return false;
             if (holder is SimulatedCompany && (Managed((SimulatedCompany)holder) || Managed(buyer))) return false;
             return holder.CanTakeStockFrom();
         }

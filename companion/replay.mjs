@@ -44,6 +44,7 @@ function append(meetings, line) {
 
 // Targets are temporary IDs. Resolve names only in this executive's own reports.
 const actions = {
+  buy_private: ["shares", "list_investments"],
   hold: [], cut: ["bp"], buy: ["shares", "list_investments"], sell: ["shares", "list_investments"],
   accept: [null, "list_investments"], decline: [null, "list_investments"], withdraw: [null, "list_investments"],
   counter: ["dollars", "list_investments"], develop: [null, "research_markets", "opportunities"],

@@ -209,7 +209,7 @@ namespace QoLInc
             total = Number(414);
             market = Button(editor, "Use reference total", 580, 0, 190, delegate {
                 uint count;
-                if (current != null && Count(out count)) total.text = current.MarketTotal(count).ToString();
+                if (current != null && Count(out count)) total.text = current.ReferenceTotal(count).ToString();
             });
             privateSale = Button(editor, "Review private sale", 0, 50, 200, ReviewPrivate);
             propose = ActionButton("Review offer", "propose", 0);
@@ -377,7 +377,7 @@ namespace QoLInc
             buyerCash.text = direct ? "" : "Cash   " + Money(selected.Buyer.Money);
             sellerCash.text = "Cash   " + Money(selected.Holder.Money);
             reference.text = !available ? "" : direct ? "Price   " + Exact(focus.ShareWorth) + " / share" :
-                "Reference   " + Money(current.Price) + " / share";
+                "Reference   " + Money(current.Issuer.GetShareWorth(true)) + " / share";
             original.text = direct ? "Sell now at the private investor price. No offer will be sent to a rival." :
                 draft ? "Enter shares and the TOTAL in whole dollars (not a per-share price)." :
                 "Offered:   " + Units(selected.Shares) + " shares   ·   " + Total(selected.Total);
@@ -437,7 +437,7 @@ namespace QoLInc
             bool buying = current.Buyer == me;
             uint max = buying && valid ? current.MaxTotal(count) : UInt32.MaxValue;
             limits.text = "Max shares: " + Units(current.MaxShares) + (valid ? "   ·   Reference total: $" +
-                Units(current.MarketTotal(count)) + (buying ? "   ·   Max total: $" + Units(max) : "") :
+                Units(current.ReferenceTotal(count)) + (buying ? "   ·   Max total: $" + Units(max) : "") :
                 "   ·   Quantity outside current limits.");
             market.interactable = valid;
             accept.interactable = valid && selected.Total <= max;
@@ -498,8 +498,13 @@ namespace QoLInc
             }
             string action = kind == "propose" ? "Send offer" : kind == "counter" ? "Send counter" :
                 kind == "accept" ? "Accept and trade now" : kind == "decline" ? "Decline offer" : "Withdraw offer";
-            Ask(action + "?\n" + (selected.Buyer == me ? "Purchase: " : "Sale: ") +
-                Units(count) + " shares for " + Total(amount), delegate { Commit(kind, count, amount); });
+            bool signing = kind == "propose" || kind == "counter";
+            ShareQuote reviewed = current;
+            SDateTime now = SDateTime.Now();
+            int month = RivalCouncil.Month(now);
+            Ask(action + "?\n" + (selected.Buyer == me ? "Purchase: " : "Sale: ") + Units(count) + " shares for " + Total(amount) +
+                (signing ? "\nExpires " + ShareOffer.Expires(now) + ". Acceptance completes this trade automatically." : ""),
+                delegate { Commit(reviewed, month, kind, count, amount); });
         }
 
         private void Ask(string question, UnityAction submit)
@@ -532,16 +537,16 @@ namespace QoLInc
             cancel.gameObject.SetActive(false);
         }
 
-        private void Commit(string kind, uint count, uint amount)
+        private void Commit(ShareQuote quote, int reviewedMonth, string kind, uint count, uint amount)
         {
-            ShareQuote quote = FindCurrent();
+            SDateTime now = SDateTime.Now();
             string result = null;
             bool sending = kind == "propose" || kind == "counter";
-            if (quote != null && (kind == "decline" || kind == "withdraw" ||
+            if ((!sending || RivalCouncil.Month(now) == reviewedMonth) && (kind == "decline" || kind == "withdraw" ||
                 (count <= quote.MaxShares && (quote.Buyer != me || amount <= quote.MaxTotal(count)))))
             {
-                if (kind == "propose") result = council.Shares.Propose(game, SDateTime.Now(), me, quote, count, amount);
-                else result = council.Shares.Reply(game, SDateTime.Now(), me, selected.Offer, kind, kind == "counter" ? amount : 0);
+                if (kind == "propose") result = council.Shares.Propose(game, now, me, quote, count, amount);
+                else result = council.Shares.Reply(game, now, me, selected.Offer, kind, kind == "counter" ? amount : 0);
             }
             Browse(result != null && sending ? Tab.Sent : tab, sending ? 0 : page);
             status.text = result ?? Unavailable;

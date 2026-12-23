@@ -102,7 +102,7 @@ namespace QoLInc
 
         // Game-generated names can contain line breaks. Keep one bounded line
         // per event so no product or company can manufacture journal entries.
-        private static string Event(string date, string action)
+        internal static string Event(string date, string action)
         {
             StringBuilder line = new StringBuilder(date + " · ");
             foreach (char c in action)

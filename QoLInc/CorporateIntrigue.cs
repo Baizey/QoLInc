@@ -9,6 +9,7 @@ namespace QoLInc
         private readonly ChatAccount account = new ChatAccount(new CodexLogin(TokenVault.Desktop()));
         private MarketTool tool;
         private BoardSession board;
+        private ShareWindow offers;
         private Action restore;
 
         public override void OnActivate()
@@ -34,8 +35,13 @@ namespace QoLInc
             finally
             {
                 board = null;
-                if (restore != null) restore();
-                restore = null;
+                try { if (offers != null) offers.Close(); }
+                finally
+                {
+                    offers = null;
+                    if (restore != null) restore();
+                    restore = null;
+                }
             }
         }
 
@@ -67,6 +73,14 @@ namespace QoLInc
             }
         }
 
+        private void OpenShares(NewStock block, uint shares)
+        {
+            if (board == null || !council.Enabled() || !QoLMeta.Playing()) return;
+            if (offers != null) offers.Close();
+            offers = new ShareWindow(council, block, shares);
+            offers.Open();
+        }
+
         private void Toggle(bool record)
         {
             if (board != null) { Stop("Codex off"); return; }
@@ -79,6 +93,12 @@ namespace QoLInc
                 restore = StrategyControl.Attach(delegate(SimulatedCompany company, SimulatedCompany.ProductPrototype start) {
                     return System.Object.ReferenceEquals(GameSettings.Instance, game) && session.Controls(game, company) &&
                         (start == null || session.ClaimStart(company, start));
+                }, delegate(NewStock block, uint quantity) {
+                    if (!session.Shares.Route(GameSettings.Instance, block)) return false;
+                    OpenShares(block, quantity);
+                    return true;
+                }, delegate(Company company) {
+                    return System.Object.ReferenceEquals(GameSettings.Instance, game) && session.Shares.Participant(game, company);
                 });
             }
             catch (Exception) { Stop("Strategy hooks unavailable · Check build or mods"); return; }
@@ -120,9 +140,11 @@ namespace QoLInc
             }
             account.Update(Application.OpenURL);
             Advance();
+            if (offers != null && offers.Visible()) offers.Update();
+            else offers = null;
             if (tool == null)
                 tool = new MarketTool("Corporate Intrigue", "Run Codex for all eligible rivals.",
-                    delegate { return new IntrigueWindow(council, account, Toggle); });
+                    delegate { return new IntrigueWindow(council, account, Toggle, delegate { OpenShares(null, 0); }); });
             tool.Update(HUD.Instance);
         }
     }
