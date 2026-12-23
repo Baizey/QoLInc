@@ -40,26 +40,26 @@ partial class IntrigueTests
         council.Selected.Add(retailer, retailer.LeadDesigner);
         council.Selected.Add(studio, studio.LeadDesigner);
 
-        // stdin alternates mailbox greetings and replies. Keep stdout strictly
-        // line-framed: one native request or acknowledgement for each input.
+        // The Node rehearsal exchanges one line per request or acknowledgement.
         for (int month = 0; month < 12; month++)
         {
             string greeting = Console.ReadLine();
             if (greeting == null) return;
+            string session = greeting.Split(':')[0];
             SDateTime now = Date(month);
-            if (month == 0) council.Start(game, now, greeting);
+            if (month == 0) council.Start(game, now);
             else council.Begin(game, now);
             Check(council.Pending != null, council.Status);
-            Console.WriteLine(council.Pending.Request);
+            Console.WriteLine(RequestLine(session, council.Pending));
             string reply = Console.ReadLine();
             if (reply == null) return;
             // Another writer moves the fee after the February snapshot. Only
             // the scripted run deliberately invalidates an executive's order.
             if (scripted && month == 1) shop.SetCut(.145f, false);
-            string receipt = council.Receive(game, now, reply);
-            Check(council.Pending == null && council.History.Count == 2 * (month + 1), council.Status);
-            Console.WriteLine(receipt ?? "idle");
-            if (!council.Enabled()) return;
+            string receipt = ApplyReply(council, now, session, reply);
+            Check(council.History.Count == 2 * (month + 1), council.Status);
+            Console.WriteLine(greeting.EndsWith(":record") ? receipt : "idle");
+            if (reply.Contains(":last:") || !council.Enabled()) return;
 
             shop.MarketShare += .01f * Math.Sign(competitor.Cut - shop.Cut);
             competitor.MarketShare = 1 - shop.MarketShare;

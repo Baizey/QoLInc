@@ -2,8 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 rehearse=false
+build=false
 managed="$HOME/.local/share/Steam/steamapps/common/Software Inc/Software Inc_Data/Managed"
-if [[ ${1:-} == --rehearse ]]; then
+if [[ ${1:-} == --build ]]; then
+    build=true
+    shift
+    managed="${1:-$managed}"
+elif [[ ${1:-} == --rehearse ]]; then
     rehearse=true
     shift
 elif [[ -n ${1:-} ]]; then
@@ -22,12 +27,18 @@ compiler=(dotnet "$sdk/Roslyn/bincore/csc.dll" -nologo -nostdlib -langversion:3 
 base=("-r:$managed/mscorlib.dll" "-r:$managed/System.dll" "-r:$managed/System.Core.dll")
 refs=()
 for lib in Assembly-CSharp Assembly-CSharp-firstpass UnityEngine UnityEngine.CoreModule \
-           UnityEngine.UI UnityEngine.UIModule UnityEngine.TextRenderingModule; do
+           UnityEngine.UI UnityEngine.UIModule UnityEngine.TextRenderingModule UnityEngine.IMGUIModule; do
     refs+=("-r:$managed/$lib.dll")
 done
 "${compiler[@]}" "${base[@]}" "${refs[@]}" -target:library -out:"$work/QoLInc.dll" QoLInc/*.cs
 printf 'Game API compile passed.\n'
-"${compiler[@]}" "${base[@]}" -out:"$work/tests.exe" QoLInc/{ShiftClock,Arrivals,StaffPlan,StaffChanges,PatchQueue,Portfolio,StoreAccounts,Executive,BoardRecord,Meeting,ProductDesk,DevelopmentOrder,Operations,ResearchOrder,Appointment,RivalCouncil}.cs tests/*.cs
+if $build; then
+    mkdir -p build
+    cp "$work/QoLInc.dll" build/QoLInc.dll
+    printf 'Built %s/build/QoLInc.dll\n' "$PWD"
+    exit
+fi
+"${compiler[@]}" "${base[@]}" -out:"$work/tests.exe" QoLInc/{ShiftClock,Arrivals,StaffPlan,StaffChanges,PatchQueue,Portfolio,StoreAccounts,Executive,BoardRecord,Meeting,ProductDesk,DevelopmentOrder,Operations,ResearchOrder,Appointment,RivalCouncil,Json,TokenVault,CodexLogin,CodexHttp,CodexApi,Briefing,ExecutiveTurn,BoardSession,BoardJournal,ChatAccount}.cs tests/*.cs
 runner=(dotnet exec --runtimeconfig "$sdk/dotnet.runtimeconfig.json" "$work/tests.exe")
 if $rehearse; then
     node tests/rehearse.mjs "$@" -- "${runner[@]}" --rehearse

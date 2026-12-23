@@ -16,6 +16,7 @@ namespace QoLInc
         private int? hired;
         public string Minute = "", Strategy = "", Checkpoint = "", Lessons = "";
         private string revised = "", lastAttempt = "";
+        private string pauseDate = "", reports = "";
         private List<string> actions = new List<string>();
         private int observed = -1;
         private double cash;
@@ -66,6 +67,18 @@ namespace QoLInc
             return ValidLine(strategy, 360) && ValidLine(checkpoint, 180) && ValidLine(lessons, 240);
         }
 
+        public static bool ValidReports(string reports)
+        {
+            if (reports == "") return true;
+            if (reports == null || reports.Length > 100) return false;
+            HashSet<string> remaining = new HashSet<string> {
+                "list_investments", "inspect_stores", "inspect_portfolio", "inspect_operations", "research_markets"
+            };
+            foreach (string report in reports.Split(','))
+                if (!remaining.Remove(report)) return false;
+            return true;
+        }
+
         private static bool ValidDate(string date)
         {
             if (date == null || date.Length != 7 || date[2] != '/') return false;
@@ -81,6 +94,7 @@ namespace QoLInc
             int elapsed = observed >= 0 && observed < month && !Double.IsNaN(cash) && !Double.IsInfinity(cash)
                 ? month - observed : 0;
             Meeting.Row(output, "financial", id, elapsed == 0 ? 0 : actor.Cash - cash, elapsed);
+            if (pauseDate != "") Meeting.Row(output, "resume", id, pauseDate, reports);
             if (lastAttempt == "" && Strategy == "") return;
             Meeting.Row(output, "continuity", id, Meeting.Encode(Strategy), Meeting.Encode(Checkpoint),
                 Meeting.Encode(Lessons), revised, Meeting.Encode(lastAttempt), Meeting.Encode(String.Join("\n", actions.ToArray())));
@@ -99,9 +113,18 @@ namespace QoLInc
             return line.ToString().TrimEnd();
         }
 
+        // Remember which reports to refresh, never their contents or order IDs.
+        public void Pause(Executive actor, SDateTime now, string reports)
+        {
+            if (!ValidReports(reports) || !Matches(actor)) return;
+            pauseDate = Operations.Date(now);
+            this.reports = reports;
+        }
+
         public void Record(Decision order, SDateTime now, string action)
         {
             Bind(order.Actor);
+            pauseDate = reports = "";
             string date = Operations.Date(now);
             if (action == null)
             {
@@ -131,6 +154,11 @@ namespace QoLInc
             WriteDictionary data = new WriteDictionary();
             data["Leader"] = leader;
             if (hired.HasValue) data["Hired"] = hired.Value;
+            if (pauseDate != "")
+            {
+                data["PauseDate"] = pauseDate;
+                data["Reports"] = reports;
+            }
             data["Minute"] = Minute;
             data["Observed"] = observed;
             data["Cash"] = cash;
@@ -173,6 +201,13 @@ namespace QoLInc
                 BoardRecord record = new BoardRecord(row.Get("Leader", ""));
                 int stamp = row.Get("Hired", Int32.MinValue);
                 if (stamp != Int32.MinValue) record.hired = stamp;
+                string pauseDate = row.Get<object>("PauseDate", null) as string;
+                string reports = row.Get<object>("Reports", null) as string;
+                if (record.hired.HasValue && ValidDate(pauseDate) && ValidReports(reports))
+                {
+                    record.pauseDate = pauseDate;
+                    record.reports = reports;
+                }
                 record.Minute = row.Get("Minute", "");
                 record.observed = row.Get("Observed", -1);
                 record.cash = row.Get("Cash", 0.0);

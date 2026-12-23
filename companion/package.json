@@ -6,8 +6,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "test": "node --test *.test.mjs",
-    "start": "node index.mjs"
+    "test": "node --test *.test.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.11.0"

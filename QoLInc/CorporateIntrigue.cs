@@ -5,18 +5,15 @@ namespace QoLInc
 {
     public class CorporateIntrigue : ModBehaviour
     {
-        private const string Mailbox = "IntrigueRequest";
         private RivalCouncil council = new RivalCouncil();
+        private readonly ChatAccount account = new ChatAccount(new CodexLogin(new TokenVault()));
         private MarketTool tool;
-        private float pollAt, deadline, clearAt;
-        private bool posted;
+        private BoardSession board;
 
         public override void OnActivate()
         {
             GameSettings.OnQuit += Quit;
             TimeOfDay.OnMonthPassed += MonthPassed;
-            // Clear abandoned settings, e.g. after a crash. Never resume a request.
-            if (ParentMod != null && ParentMod.Settings.ContainsKey(Mailbox)) SaveSetting(Mailbox, "idle");
         }
 
         public override void OnDeactivate()
@@ -26,10 +23,16 @@ namespace QoLInc
             Quit(null, null);
         }
 
+        private void Stop(string reason)
+        {
+            if (board != null) board.Stop(GameSettings.Instance, reason);
+            board = null;
+        }
+
         private void Detach()
         {
-            council.Stop("Codex off");
-            SyncRequest(null);
+            Stop("Codex off");
+            account.Cancel();
             if (tool != null) tool.Detach();
             tool = null;
         }
@@ -54,60 +57,47 @@ namespace QoLInc
             }
         }
 
-        private string Reply()
+        private void Toggle(bool record)
         {
+            if (board != null) { Stop("Codex off"); return; }
+            if (!account.Ready || !QoLMeta.Playing() || !RivalCouncil.Available(GameSettings.Instance)) return;
+            BoardJournal journal = record ? new BoardJournal() : null;
+            if (journal != null && journal.Failed) { council.Status = "Could not create private log"; return; }
+            board = new BoardSession(council, delegate { return new CodexApi(account.Login).Complete; }, journal);
+            council.Start(GameSettings.Instance, SDateTime.Now());
+            Advance();
+        }
+
+        private void Advance()
+        {
+            if (board == null) return;
+            if (!account.Ready) { Stop("Sign in again"); return; }
             try
             {
-                XMLParser.XMLNode node = ParentMod.LoadXMLFile("Intrigue.xml");
-                return node != null && node.Name == "Intrigue" ? node.Value : null;
+                board.Update(GameSettings.Instance, SDateTime.Now());
+                if (board.LogFailed) council.Status = "Recording failed · See Activity";
+                if (!council.Enabled()) board = null;
             }
-            catch (Exception) { return null; } // Companion absent or interrupted.
-        }
-
-        private void Toggle(string greeting)
-        {
-            if (council.Enabled()) council.Stop("Codex off");
-            else if (Reply() != greeting) council.Stop("Companion changed · Confirm again");
-            else council.Start(GameSettings.Instance, SDateTime.Now(), greeting);
-            SyncRequest(null);
-        }
-
-        private void SyncRequest(string receipt)
-        {
-            bool pending = council.Pending != null;
-            if (posted == pending && clearAt == 0) return;
-            posted = pending;
-            if (pending) deadline = Time.realtimeSinceStartup + council.Pending.TimeoutSeconds;
-            clearAt = receipt == null ? 0 : Time.realtimeSinceStartup + 5f;
-            SaveSetting(Mailbox, pending ? council.Pending.Request : receipt ?? "idle");
+            catch (Exception) { Stop("Board unavailable · Check game state"); }
         }
 
         private void MonthPassed(object sender, EventArgs args)
         {
-            if (!council.Enabled() || !QoLMeta.Playing()) return;
-            council.Begin(GameSettings.Instance, SDateTime.Now());
-            SyncRequest(null);
+            if (QoLMeta.Playing()) Advance();
         }
 
         private void LateUpdate()
         {
-            if (clearAt > 0 && Time.realtimeSinceStartup >= clearAt) SyncRequest(null);
             if (!QoLMeta.Playing() || HUD.Instance == null || !RivalCouncil.Available(GameSettings.Instance))
             {
-                if (tool != null || council.Enabled()) Detach();
+                if (tool != null || board != null) Detach();
                 return;
             }
-            if (posted && Time.realtimeSinceStartup >= pollAt)
-            {
-                pollAt = Time.realtimeSinceStartup + .5f;
-                string receipt = null;
-                if (pollAt > deadline) council.Stop("Timed out · Check the companion");
-                else receipt = council.Receive(GameSettings.Instance, SDateTime.Now(), Reply());
-                SyncRequest(receipt);
-            }
+            account.Update(Application.OpenURL);
+            Advance();
             if (tool == null)
                 tool = new MarketTool("Corporate Intrigue", "Choose rival executives for Codex.",
-                    delegate { return new IntrigueWindow(council, Reply, Toggle); });
+                    delegate { return new IntrigueWindow(council, account, Toggle); });
             tool.Update(HUD.Instance);
         }
     }
