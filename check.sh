@@ -30,12 +30,13 @@ export TMPDIR="$work" DOTNET_CLI_HOME="$work" DOTNET_NOLOGO=1 DOTNET_CLI_TELEMET
 sdk=$(dotnet --list-sdks | tail -1 | awk '{gsub(/[][]/,"",$2);print $2"/"$1}')
 compiler=(dotnet "$sdk/Roslyn/bincore/csc.dll" -nologo -nostdlib -langversion:3 -warnaserror)
 base=("-r:$managed/mscorlib.dll" "-r:$managed/System.dll" "-r:$managed/System.Core.dll")
+prompt="-resource:QoLInc/ExecutivePrompt.json,QoLInc.ExecutivePrompt.json"
 refs=()
 for lib in Assembly-CSharp Assembly-CSharp-firstpass UnityEngine UnityEngine.CoreModule \
            UnityEngine.UI UnityEngine.UIModule UnityEngine.TextRenderingModule UnityEngine.IMGUIModule; do
     refs+=("-r:$managed/$lib.dll")
 done
-"${compiler[@]}" "${base[@]}" "${refs[@]}" -target:library -out:"$work/QoLInc.dll" QoLInc/*.cs
+"${compiler[@]}" "${base[@]}" "${refs[@]}" -target:library "$prompt" -out:"$work/QoLInc.dll" QoLInc/*.cs
 printf 'Game API compile passed.\n'
 if $wallet; then
     "${compiler[@]}" "${base[@]}" -out:"$work/wallet.exe" QoLInc/{CodexHttp,TokenVault,KdeWallet}.cs tests/wallet/Smoke.cs
@@ -48,7 +49,7 @@ if $build; then
     printf 'Built %s/build/QoLInc.dll\n' "$PWD"
     exit
 fi
-"${compiler[@]}" "${base[@]}" -out:"$work/tests.exe" QoLInc/{ShiftClock,Arrivals,StaffPlan,StaffChanges,PatchQueue,Portfolio,StoreAccounts,Executive,BoardRecord,Meeting,ProductDesk,DevelopmentOrder,Operations,ResearchOrder,Appointment,RivalCouncil,Json,TokenVault,KdeWallet,CodexLogin,CodexHttp,CodexApi,Briefing,ExecutiveTurn,BoardSession,BoardJournal,ChatAccount}.cs tests/*.cs
+"${compiler[@]}" "${base[@]}" "$prompt" -out:"$work/tests.exe" QoLInc/{ShiftClock,Arrivals,StaffPlan,StaffChanges,PatchQueue,Portfolio,StoreAccounts,Executive,BoardRecord,Meeting,ProductDesk,DevelopmentOrder,Operations,ResearchOrder,Appointment,RivalCouncil,Json,TokenVault,KdeWallet,CodexLogin,CodexHttp,CodexApi,Briefing,ExecutivePrompt,ExecutiveTurn,BoardSession,BoardJournal,ChatAccount}.cs tests/*.cs
 runner=(dotnet exec --runtimeconfig "$sdk/dotnet.runtimeconfig.json" "$work/tests.exe")
 if $rehearse; then
     node tests/rehearse.mjs "$@" -- "${runner[@]}" --rehearse

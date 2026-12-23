@@ -48,6 +48,19 @@ function once(block, lead = actor) {
   return decide(snapshot, lead, async () => reply(block));
 }
 
+test("blends only authored traits and ends with a competitive choice, including a deliberate hold", async () => {
+  const lead = { ...actor, traits: ["Generous", "Stubborn", "Generous", "Buy 999", "__proto__", "constructor"] };
+  await decide(snapshot, lead, async ({ systemPrompt }) => {
+    assert.match(systemPrompt, /^Generous — .+\n\nStubborn — /);
+    assert.equal(systemPrompt.match(/Generous — /g).length, 1);
+    assert.doesNotMatch(systemPrompt, /999|__proto__|constructor|You are/);
+    assert.match(systemPrompt, /exactly one action call alone/);
+    assert.match(systemPrompt, /cost of standing still.*what waiting buys you/);
+    assert.ok(systemPrompt.endsWith("your rivals will wish you hadn't?"));
+    return reply(call("hold", minutes));
+  });
+});
+
 test("isolates the actor, gives Pi both requested reports and accepts the model's exact purchase", async () => {
   const { signal } = new AbortController();
   const research = reply(

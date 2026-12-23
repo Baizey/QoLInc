@@ -31,7 +31,7 @@ partial class IntrigueTests
         retailer.BusinessSavy = .85f;
         DistributionPlatform shop = Store(retailer, .15f, .4f);
         DistributionPlatform competitor = Store(game.MyCompany, .16f, .6f);
-        SimulatedCompany studio = Rival(3, 6, "Creative");
+        SimulatedCompany studio = Rival(3, 6, "Goofy", "Optimistic");
         studio.Name = "Tandem Audio";
         studio.LeadDesigner.Name = "Jo Reed";
         studio.LeadDesigner.Creativity = .9f;
