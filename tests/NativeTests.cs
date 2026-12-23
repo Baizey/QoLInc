@@ -115,12 +115,12 @@ partial class IntrigueTests
         // One finishes while the rest are busy. Refill its slot immediately;
         // the last queued company gets priority after rollover.
         const int slots = CodexHttp.ConcurrentExecutives;
-        for (uint id = 2; id < slots + 4; id++) Rival(id, 20);
-        council.AddAll(game);
+        for (uint id = 2; id < slots + 5; id++) Rival(id, 20);
         council.Start(game, Date(0));
         Meeting first = council.Pending;
         int started = 0, waiting = 0, next = 0, repeated = 0, promoted = 0;
         uint queued = first.Participants.Last();
+        uint acquired = first.Participants.Skip(slots + 1).First();
         CompleteTurn answer = delegate(string prompt, List<object> input, List<object> tools, CancellationToken cancel) {
             Map opening = (Map)Json.Read((string)((Map)input[0])["content"]);
             uint id = (uint)(long)((Map)opening["actor"])["id"];
@@ -146,7 +146,13 @@ partial class IntrigueTests
         {
             NativeTests.Until(delegate { session.Update(game, Date(0)); return waiting >= slots; });
             Check(started == slots + 1 && first.Completed.Count == 1, "Failed to refill one free slot or exceeded pool size");
+            first.Actor(acquired).Company.TakeOver = Date(0);
+            session.Update(game, Date(0));
+            first.Actor(acquired).Company.TakeOver = null;
+            Check(first.Completed[acquired].Status == "skipped" && started == slots + 1,
+                "A full worker pool retained a queued takeover or dispatched it");
             session.Update(game, Date(1));
+            Check(council.Pending.Actor(acquired) != null, "Cancelled takeover missed the fresh roster");
             NativeTests.Until(delegate { session.Update(game, Date(1)); return next >= slots; });
             Check(repeated == 0 && promoted == 1 && next == slots && council.History.Count == 1,
                 "Queued and interrupted leaders lost priority");
@@ -158,7 +164,7 @@ partial class IntrigueTests
     {
         SimulatedCompany owner = Rival(2, 20, "Goofy");
         DistributionPlatform store = Store(owner, .15f, .22f);
-        Start(owner);
+        Start();
         Meeting january = council.Pending;
         int waiting = 0, cancelled = 0, fresh = 0, successorPrompts = 0;
         CompleteTurn answer = delegate(string prompt, List<object> input, List<object> tools, CancellationToken cancel) {
@@ -198,7 +204,9 @@ partial class IntrigueTests
     {
         SimulatedCompany owner = Rival(2, 20);
         DistributionPlatform store = Store(owner, .15f, .22f);
-        Start(owner, Rival(3, 10), Rival(4, 10));
+        Rival(3, 10);
+        Rival(4, 10);
+        Start();
         Meeting january = council.Pending;
         int blocked = 0, cancelled = 0, resumed = 0;
         CompleteTurn decide = delegate(string prompt, List<object> input, List<object> tools, CancellationToken cancel) {

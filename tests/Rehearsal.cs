@@ -37,8 +37,6 @@ partial class IntrigueTests
         studio.LeadDesigner.Creativity = .9f;
         SoftwareProduct echo = Catalog(studio);
         Unlock(studio, echo.Type);
-        council.Selected.Add(retailer);
-        council.Selected.Add(studio);
 
         // The Node rehearsal exchanges one line per request or acknowledgement.
         for (int month = 0; month < 12; month++)

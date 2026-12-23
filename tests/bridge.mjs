@@ -16,7 +16,7 @@ try {
   assert.equal(request(settings.slice(0, -2), session), null);
   const { id, snapshot } = request(settings, session);
   assert.equal(snapshot.month, "01/1990");
-  assert.equal(snapshot.actors.length, 6);
+  assert.equal(snapshot.actors.length, 8);
   assert(!JSON.stringify(snapshot).includes("private"));
   const result = await convene(snapshot, async ({ messages }) => {
     const { actor, continuity } = JSON.parse(messages[0].content);
@@ -29,6 +29,7 @@ try {
         ...args, strategy: "Plan for " + actor.id, checkpoint: "Review in February", lessons: "Observation " + actor.id,
       } : args },
     ] });
+    if (actor.id === 3 || actor.id === 4) return tool("hold", { note: "Wait for the next quote." });
     if (messages.length === 1) return tool({
       2: "list_investments", 5: "inspect_stores", 6: "research_markets", 7: "inspect_portfolio",
       8: "inspect_operations", 9: "inspect_operations",
@@ -80,12 +81,14 @@ try {
     if (actor.id === 2) {
       assert.deepEqual(holdings, [{ actorId: 2, issuer: "Firm 4", stake: 0.01, price: 3500, value: 350000 }]);
       assert.equal(resumed.snapshot.quotes.filter(q => q.buyer === actor.id).length, 0);
+    } else if (actor.id === 3) {
+      assert.deepEqual(holdings, [{ actorId: 3, issuer: "Firm 4", stake: 0.09, price: 3500, value: 3150000 }]);
     } else assert.deepEqual(holdings, []);
     assert.equal(continuity.strategy, "Plan for " + actor.id);
     assert.equal(continuity.revised, "01/1990");
     assert.equal(continuity.checkpoint, "Review in February");
     assert.equal(continuity.lessons, "Observation " + actor.id);
-    assert.deepEqual(continuity.actions, [continuity.lastAttempt]);
+    assert.deepEqual(continuity.actions, actor.id === 3 || actor.id === 4 ? [] : [continuity.lastAttempt]);
     if (actor.id === 6) {
       assert.match(continuity.lastAttempt, /Queued Echo II/);
       assert.equal(projects[0].status, "queued");
@@ -99,7 +102,7 @@ try {
   assert.equal(followup.failed, false);
   child.stdin.end([session, resumed.id, "last", followup.payload].join(":") + "\n");
   assert.deepEqual(await exit, [0, null]);
-  console.log("Passed: six independent Pi loops (fake model), native orders, reload, planning continuity and milestone updates.");
+  console.log("Passed: eight independent Pi loops (fake model), native orders, reload, planning continuity and milestone updates.");
 } finally {
   if (child.exitCode === null) child.kill();
 }

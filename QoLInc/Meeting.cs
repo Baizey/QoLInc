@@ -40,6 +40,7 @@ namespace QoLInc
         public readonly SDateTime Date;
         public int Count { get { return actors.Count; } }
         public IEnumerable<uint> Participants { get { return actors.Keys; } }
+        public readonly HashSet<uint> Revoked = new HashSet<uint>();
         public readonly Dictionary<uint, Decision> Completed = new Dictionary<uint, Decision>();
         private readonly Dictionary<uint, Executive> actors = new Dictionary<uint, Executive>();
         private readonly HashSet<uint> planned = new HashSet<uint>();
@@ -61,7 +62,7 @@ namespace QoLInc
             output.Append('\n');
         }
 
-        public Meeting(RivalCouncil council, GameSettings game, SDateTime now, List<Executive> selected)
+        public Meeting(RivalCouncil council, GameSettings game, SDateTime now, List<Executive> participants)
         {
             Date = now;
             Month = RivalCouncil.Month(now);
@@ -72,7 +73,7 @@ namespace QoLInc
                     Row(output, "store", Encode(store.Owner.Name), Encode(store.Software.Name), store.MarketShare,
                         Executive.BasisPoints(store));
             desk = new ProductDesk(game.simulation);
-            foreach (Executive actor in selected)
+            foreach (Executive actor in participants)
             {
                 SimulatedCompany buyer = actor.Company;
                 actors.Add(buyer.ID, actor);
