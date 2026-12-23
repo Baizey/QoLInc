@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { convene, request } from "./meeting.mjs";
+import { concurrentExecutives, convene, request } from "./meeting.mjs";
 import { review } from "./replay.mjs";
 
 const session = "a".repeat(32);
@@ -31,7 +31,7 @@ function reply(...content) {
   return { role: "assistant", stopReason: "toolUse", content };
 }
 
-test("a full roster runs twelve at once and replays every receipt in original order", async () => {
+test("a full roster fills the rolling pool and replays every receipt in original order", async () => {
   const ids = Array.from({ length: 25 }, (_, i) => i + 1);
   const { snapshot } = meeting(...ids.slice(1).map(actor));
   let busy = 0, peak = 0;
@@ -45,8 +45,8 @@ test("a full roster runs twelve at once and replays every receipt in original or
     busy--;
     return reply(call("hold", { ...plan, note: "Decision " + who }));
   }, undefined, true);
-  assert.equal(peak, 12);
-  assert.notDeepEqual(finished, ids);
+  assert.equal(peak, 24);
+  assert.ok(finished.indexOf(25) < finished.indexOf(1), "waited for the whole batch to finish");
   assert.equal(result.failed, false);
   assert.deepEqual(result.turns.map(t => t.briefing.actor.id), ids);
   const rows = decode(result.payload).split("\n").map(row => row.split("\t"));
@@ -68,14 +68,14 @@ test("large snapshots above the former 1 MiB cap work; oversized requests fail b
 });
 
 test("stop cancels the active roster without starting queued executives or returning partial orders", async () => {
-  const { snapshot } = meeting(...Array.from({ length: 18 }, (_, i) => actor(i + 2)));
+  const { snapshot } = meeting(...Array.from({ length: concurrentExecutives + 1 }, (_, i) => actor(i + 2)));
   const stop = new AbortController();
   let calls = 0;
   const result = await convene(snapshot, async () => {
-    if (++calls === 12) stop.abort();
+    if (++calls === concurrentExecutives) stop.abort();
     return reply(call("hold", { ...plan, note: "Stop" }));
   }, stop.signal, true);
-  assert.equal(calls, 12);
+  assert.equal(calls, concurrentExecutives);
   assert.equal(result, null);
 });
 

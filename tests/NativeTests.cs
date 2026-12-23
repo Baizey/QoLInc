@@ -112,8 +112,8 @@ partial class IntrigueTests
 
     public void NativeQueue()
     {
-        // One finishes while eleven are still busy. The thirteenth must
-        // start immediately; the fourteenth gets priority after rollover.
+        // One finishes while the rest are busy. Refill its slot immediately;
+        // the last queued company gets priority after rollover.
         const int slots = CodexHttp.ConcurrentExecutives;
         for (uint id = 2; id < slots + 4; id++) Rival(id, 20);
         council.AddAll(game);
