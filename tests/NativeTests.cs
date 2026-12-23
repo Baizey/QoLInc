@@ -75,6 +75,7 @@ internal static class NativeTests
             throw new Exception("Unicode JSON corrupted");
         Account();
         new IntrigueTests().NativeMeeting();
+        new IntrigueTests().NativeSuccession();
         new IntrigueTests().NativeQueue();
         Console.WriteLine("Passed: native ChatGPT sign-in, secure restore, sign out, SSE, scoped decisions and rollover (offline doubles).");
     }
@@ -123,6 +124,45 @@ partial class IntrigueTests
             session.Update(game, Date(1));
             NativeTests.Until(delegate { session.Update(game, Date(1)); return next >= 6; });
             Check(repeated == 0 && next == 6 && council.History.Count == 6, "Queued and interrupted leaders lost priority");
+        }
+        finally { session.Stop(game, "Test"); }
+    }
+
+    public void NativeSuccession()
+    {
+        SimulatedCompany owner = Rival(2, 20);
+        DistributionPlatform store = Store(owner, .15f, .22f);
+        Start(owner);
+        Meeting january = council.Pending;
+        int waiting = 0, cancelled = 0, fresh = 0;
+        CompleteTurn answer = delegate(string prompt, List<object> input, List<object> tools, CancellationToken cancel) {
+            Map opening = (Map)Json.Read((string)((Map)input[0])["content"]);
+            Map actor = (Map)opening["actor"];
+            Map args = Json.Obj("note", "OK", "strategy", "Build", "checkpoint", "June", "lessons", "");
+            if ((string)opening["month"] == "01/1990")
+            {
+                if (input.Count == 1) return Call("inspect_stores", new Map());
+                Interlocked.Increment(ref waiting);
+                cancel.WaitHandle.WaitOne(5000);
+                if (cancel.IsCancellationRequested) Interlocked.Increment(ref cancelled);
+                args.Add("amount", 1400);
+                return Call("cut", args);
+            }
+            if ((string)actor["lead"] == "Successor" && (string)actor["memory"] == "" &&
+                !opening.ContainsKey("resume") && opening["continuity"] == null) Interlocked.Increment(ref fresh);
+            return Call("hold", args);
+        };
+        BoardSession session = new BoardSession(council, delegate { return answer; }, null);
+        try
+        {
+            NativeTests.Until(delegate { session.Update(game, Date(0)); return waiting == 1; });
+            owner.LeadDesigner = new Employee { Name = "Successor", Hired = Date(0) };
+            NativeTests.Until(delegate { session.Update(game, Date(0)); return cancelled == 1 && council.Pending == null; });
+            Check(january.Completed[owner.ID].Status == "skipped" && council.Enabled() && council.History.Count == 0,
+                "Turnover replayed a cancelled turn or stopped the board");
+            NativeTests.Until(delegate { session.Update(game, Date(1)); return council.Pending == null; });
+            Check(fresh == 1 && store.Changes == 0 && council.History.Count == 1 && council.History[0].Contains("Successor · Held"),
+                "Worker reused the outgoing leader's briefing or order");
         }
         finally { session.Stop(game, "Test"); }
     }

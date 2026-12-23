@@ -157,7 +157,7 @@ Finish with exactly one available action alone, including hold if you choose to 
                 List<object> research = Rows(operations, "research");
                 if (!research.Cast<Map>().Any(row => Number(row, "id") == 0 && Equals(Get(row, "patent"), true)))
                     Offer("research", "Start native R&D with ongoing costs, not a free grant. Replaces any ongoing research shown, losing its progress. Patent work cannot be replaced.", research, null, null);
-                Offer("appoint", "Replace yourself as executive with an eligible unemployed designer from candidates. Pays hiringCost and ends your mandate; renewed player consent required.",
+                Offer("appoint", "Replace yourself as executive with an eligible unemployed designer from candidates. Pays hiringCost. Your successor takes over next meeting with an independent plan.",
                     Rows(operations, "candidates"), null, null);
                 cut = Number(Get(brief.Opening, "actor") as Map, "cut");
                 double lower = Math.Max(500, cut - 200), upper = Math.Min(3000, cut + 200);

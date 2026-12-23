@@ -5,13 +5,14 @@ namespace QoLInc
 {
     internal class RivalCouncil
     {
-        public readonly Dictionary<SimulatedCompany, Employee> Selected = new Dictionary<SimulatedCompany, Employee>();
+        // A mandate follows this company, never a designer who leaves for another firm.
+        public readonly HashSet<SimulatedCompany> Selected = new HashSet<SimulatedCompany>();
         public List<string> History = new List<string>();
         public string Status = "Select rivals";
         public Meeting Pending;
         private bool enabled;
         public bool Enabled() { return enabled; }
-        private int lastMonth = -1;
+        private int lastMonth = -1, vacantMonth = -1;
         private Dictionary<uint, BoardRecord> records = new Dictionary<uint, BoardRecord>();
         private Dictionary<uint, int> cooldown = new Dictionary<uint, int>();
 
@@ -45,13 +46,18 @@ namespace QoLInc
                 game.MyCompany != null && game.simulation != null && game.simulation.SimulateCompanies;
         }
 
-        private static bool Eligible(GameSettings game, SimulatedCompany company)
+        private static bool EligibleCompany(GameSettings game, SimulatedCompany company)
         {
             SimulatedCompany current;
             return company != null && company != game.MyCompany && !company.Player && !company.Bankrupt &&
                 !company.IsSubsidiary() && company.Autonomous && !company.CampaignProtected && !company.TakeOver.HasValue &&
-                company.LeadDesigner != null && game.simulation.Companies.TryGetValue(company.ID, out current) &&
-                current == company && company.GetCompanyShares(game.MyCompany) < .5;
+                game.simulation.Companies.TryGetValue(company.ID, out current) &&
+                Object.ReferenceEquals(current, company) && company.GetCompanyShares(game.MyCompany) < .5;
+        }
+
+        private static bool Eligible(GameSettings game, SimulatedCompany company)
+        {
+            return EligibleCompany(game, company) && company.LeadDesigner != null;
         }
 
         public bool Tradable(GameSettings game, SimulatedCompany company, int month)
@@ -70,18 +76,17 @@ namespace QoLInc
             return list;
         }
 
-        // A snapshot, not a standing invitation to new firms or successors.
+        // Only currently eligible firms can be added. Future firms require a new selection.
         public void AddAll(GameSettings game)
         {
             if (Enabled() || !Available(game)) return;
             Selected.Clear();
-            foreach (Executive actor in Executives(game)) Selected.Add(actor.Company, actor.Lead);
+            foreach (Executive actor in Executives(game)) Selected.Add(actor.Company);
         }
 
         public bool IsSelected(Executive actor)
         {
-            Employee lead;
-            return Selected.TryGetValue(actor.Company, out lead) && lead == actor.Lead;
+            return Selected.Contains(actor.Company);
         }
 
         public void RefreshDraft(GameSettings game)
@@ -92,8 +97,19 @@ namespace QoLInc
 
         private void PruneSelection(GameSettings game)
         {
-            foreach (SimulatedCompany company in new List<SimulatedCompany>(Selected.Keys))
-                if (!Eligible(game, company) || company.LeadDesigner != Selected[company]) Selected.Remove(company);
+            // An active mandate can span a vacancy. A draft can only show staffed firms.
+            Selected.RemoveWhere(delegate(SimulatedCompany company) {
+                return !EligibleCompany(game, company) || (!enabled && company.LeadDesigner == null);
+            });
+        }
+
+        public List<SimulatedCompany> Vacancies(GameSettings game)
+        {
+            List<SimulatedCompany> vacant = new List<SimulatedCompany>();
+            if (Enabled() && Available(game))
+                foreach (SimulatedCompany company in Selected)
+                    if (company.LeadDesigner == null && EligibleCompany(game, company)) vacant.Add(company);
+            return vacant;
         }
 
         public void ClearSelection()
@@ -113,6 +129,7 @@ namespace QoLInc
         public void Stop(string reason)
         {
             enabled = false;
+            vacantMonth = -1;
             Pending = null;
             Status = reason;
         }
@@ -128,11 +145,18 @@ namespace QoLInc
         public void Begin(GameSettings game, SDateTime now)
         {
             int month = Month(now);
-            if (!Enabled() || month <= lastMonth || (Pending != null && month <= Pending.Month)) return;
+            if (!Enabled() || month <= lastMonth || month == vacantMonth || (Pending != null && month <= Pending.Month)) return;
             if (!Available(game)) { Stop("Meeting unavailable"); return; }
             PruneSelection(game);
-            if (Selected.Count == 0) { Stop("Rivals changed · Reselect executives"); return; }
+            if (Selected.Count == 0) { Stop("No eligible companies left"); return; }
             List<Executive> participants = Executives(game).FindAll(IsSelected);
+            if (participants.Count == 0)
+            {
+                vacantMonth = month;
+                Pending = null;
+                Status = "Waiting for a lead designer";
+                return;
+            }
             Pending = new Meeting(this, game, now, participants);
             foreach (uint id in new List<uint>(cooldown.Keys))
                 if (month >= cooldown[id] || !game.simulation.Companies.ContainsKey(id)) cooldown.Remove(id);
@@ -145,7 +169,11 @@ namespace QoLInc
         {
             if (meeting == null || Pending != meeting || !Enabled() || !Available(game) || meeting.Completed.ContainsKey(id)) return false;
             Executive actor = meeting.Actor(id);
-            return actor != null && IsSelected(actor) && Eligible(game, actor.Company) && actor.Company.LeadDesigner == actor.Lead;
+            if (actor == null || !IsSelected(actor)) return false;
+            if (EligibleCompany(game, actor.Company)) return actor.CurrentLead();
+            // Revoke on detection, even if eligibility returns before other turns finish.
+            Selected.Remove(actor.Company);
+            return false;
         }
 
         public void Progress(GameSettings game, Meeting meeting, uint id, string reports)
@@ -165,9 +193,10 @@ namespace QoLInc
             Decision decision = meeting.Resolve(id, fields) ?? new Decision {
                 Actor = meeting.Actor(id), Kind = "error", Note = failure ?? "Invalid order"
             };
+            bool authorized = Authorized(game, meeting, id);
             lastMonth = meeting.Month;
             meeting.Completed.Add(id, decision);
-            Apply(game, now, decision);
+            if (authorized) Apply(game, now, decision);
             int keep = Math.Max(64, meeting.Count);
             if (History.Count > keep) History.RemoveRange(keep, History.Count - keep);
             Status = meeting.Completed.Count + "/" + meeting.Count + " finished";
@@ -175,7 +204,7 @@ namespace QoLInc
             {
                 Pending = null;
                 PruneSelection(game);
-                if (Selected.Count == 0) Stop("Rivals changed · Reselect executives");
+                if (Selected.Count == 0) Stop("No eligible companies left");
                 else Status = "Monthly meetings active";
             }
             return decision;
@@ -185,9 +214,6 @@ namespace QoLInc
         {
             Executive actor = order.Actor;
             SimulatedCompany company = actor.Company;
-            Employee selected;
-            if (!Selected.TryGetValue(company, out selected) || selected != actor.Lead || !Eligible(game, company) ||
-                company.LeadDesigner != actor.Lead) return;
             string action = null;
             if (order.Instruction != null) action = order.Instruction.Execute(game.simulation, now, order.Amount);
             else if (order.Kind == "hold") action = "Held";
