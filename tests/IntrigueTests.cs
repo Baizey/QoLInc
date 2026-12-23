@@ -434,6 +434,7 @@ partial class IntrigueTests
         new IntrigueTests().Succession();
         new IntrigueTests().HiringPoolChanges();
         new IntrigueTests().ProductStrategy();
+        new IntrigueTests().FirstProduct();
         new IntrigueTests().ProductProtections();
         new IntrigueTests().DevelopmentEligibility();
         new IntrigueTests().Consent();

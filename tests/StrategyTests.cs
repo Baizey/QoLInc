@@ -20,9 +20,32 @@ partial class IntrigueTests
         return owned;
     }
 
+    void FirstProduct()
+    {
+        SimulatedCompany owner = Rival(2, 80);
+        SoftwareProduct example = Catalog(owner);
+        owner.Products.Clear();
+        game.simulation.Products.Remove(example);
+        Start();
+        Map develop = Order("develop", 1, 0);
+        Check(DevelopmentOrder.FirstLaunchAvailable && Accepts(owner.ID, develop) && owner.Limits == 0 &&
+            owner.NeedChoices == 0 && owner.OSChoices == 0 && example.Type.Designs == 0 &&
+            game.simulation.Random.Next() == new System.Random(0).Next(), "Startup preview designed or blocked a first product");
+        owner.RejectLimit = true;
+        Check(Finish(0, owner.ID, develop).Status == "rejected" && owner.FirstLaunch && owner.ProjectQueue.Count == 0 &&
+            owner.Money == 80000000, "Failed first launch check still committed");
+        owner.RejectLimit = false;
+        council.Begin(game, Date(1));
+        Check(Finish(1, owner.ID, develop).Status == "applied" && owner.ProjectQueue.Count == 1 && owner.FirstLaunch &&
+            owner.Limits == 2 && owner.Cutoff.Year == 89 && owner.Cutoff.Month == 1 && owner.LimitedCategory == example.Category &&
+            owner.ProjectQueue[0].Historical && owner.ProjectQueue[0].Price == 45 && owner.MarketingDuration == 10 &&
+            owner.Money == 79990000, "First launch lost historical tech, timing, price or native flag ownership");
+    }
+
     void ProductStrategy()
     {
         SimulatedCompany owner = Rival(2, 80);
+        owner.FirstLaunch = false;
         SoftwareProduct p = Catalog(owner);
         Start();
         string report = Report();
@@ -42,7 +65,7 @@ partial class IntrigueTests
         Finish(1, owner.ID, sequel);
         Check(council.Finish(game, Date(1), meeting, owner.ID, sequel, null) == null, "Replayed sequel");
         Check(owner.ProjectQueue.Count == 1 && owner.ProjectQueue[0].SequelTo == p && owner.ProjectQueue[0].Name == "Echo II" &&
-            owner.ProjectQueue[0].NewFramework == "Test framework" &&
+            owner.ProjectQueue[0].NewFramework == "Test framework" && owner.Limits == 0 && owner.ProjectQueue[0].Price == 60 &&
             owner.Money == 78490000 && p.Type.Designs == 1 && owner.Releases.Count == 0, "Bad or duplicate sequel, cost or timing");
         WriteDictionary data = new WriteDictionary();
         council.Save(data);
@@ -226,9 +249,13 @@ partial class IntrigueTests
         owner.RejectConstructor = true;
         Check(Finish(6, owner.ID, Order("develop", 1, 0)).Result.Contains("could not be queued"), "Missing queue rejection");
         Check(owner.ProjectQueue.Count == 0 && owner.Money == 80000000, "Failed project retained marketing spend");
+        p.DesignerOwned = false;
         p.Traded = true;
         council.Stop("Test");
         council.Start(game, Date(7));
-        Check(Report().Contains("release\t2\t0\t") && !Report().Contains("opportunity\t"), "Traded IP or first launch bypass");
+        Check(Report().Contains("release\t2\t0\t") && !Accepts(owner.ID, Order("develop", 2, 0)), "Offered traded IP");
+        owner.RejectConstructor = false;
+        Check(Finish(7, owner.ID, Order("develop", 1, 0)).Status == "applied" && owner.ProjectQueue[0].Historical &&
+            owner.ProjectQueue[0].SequelTo == null && owner.FirstLaunch, "Bought IP blocked or bypassed first launch");
     }
 }

@@ -1,11 +1,34 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 
 namespace QoLInc
 {
     internal class DevelopmentOrder : ProductOrder
     {
+        private delegate void LimitTechs(SimulatedCompany company, Dictionary<string, TechLevel> techs,
+            SoftwareCategory category, SDateTime cutoff);
+        private static readonly FieldInfo FirstLaunch;
+        private static readonly LimitTechs LimitInitialTechs;
+
+        static DevelopmentOrder()
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            try
+            {
+                FirstLaunch = typeof(SimulatedCompany).GetField("_firstLaunch", flags);
+                if (FirstLaunch == null || !FirstLaunch.IsPrivate || FirstLaunch.FieldType != typeof(bool)) return;
+                MethodInfo limit = typeof(SimulatedCompany).GetMethod("LimitInitialTechs", flags | BindingFlags.ExactBinding,
+                    null, new System.Type[] { typeof(Dictionary<string, TechLevel>), typeof(SoftwareCategory), typeof(SDateTime) }, null);
+                if (limit != null && limit.IsPrivate && limit.ReturnType == typeof(void) && !limit.IsGenericMethod)
+                    LimitInitialTechs = (LimitTechs)Delegate.CreateDelegate(typeof(LimitTechs), limit);
+            }
+            catch (Exception) { } // Incompatible game build: do not offer development or start executive control.
+        }
+
+        public static bool FirstLaunchAvailable { get { return LimitInitialTechs != null; } }
+
         public DevelopmentOrder(SimulatedCompany company, SoftwareType type, SoftwareCategory category, SoftwareProduct predecessor)
             : base(company, type, category, predecessor) { }
 
@@ -18,16 +41,14 @@ namespace QoLInc
         {
             SoftwareType current;
             SoftwareCategory category;
-            if (!market.SoftwareTypes.TryGetValue(Type.Name, out current) || current != Type || Type == market.DigitalDistSoft ||
+            if (!FirstLaunchAvailable || !market.SoftwareTypes.TryGetValue(Type.Name, out current) ||
+                current != Type || Type == market.DigitalDistSoft ||
                 !Type.Categories.TryGetValue(Category.Name, out category) || category != Category || Category.Hidden ||
                 Category.Hardware || !Type.IsUnlocked(now.Year) || !Category.IsUnlocked(now.Year) ||
                 !Company.CompatibleSoftware(Type.Name, Category.Name) || Company.ProjectQueue.Count != 0 ||
                 !(Company.Money > 0) || !Company.CanMakeTransaction(-Company.Money * .1)) return false;
             foreach (SimulatedCompany.ProductPrototype project in Company.Releases)
                 if (project.Category == Category) return false;
-            // The engine privately limits tech for a company's first launch.
-            // Leave that launch to vanilla. Bought IP alone doesn't qualify.
-            if (!Company.Products.Exists(p => p.DevCompany == Company && !p.Traded && !p.IsMock)) return false;
             return Product == null || (Owned(market) && Product.Submarkets != null &&
                 (!Product.DesignerOwned || Product.LeadDesigner == Company.LeadDesigner) && Company.CanMakeSequel(Product));
         }
@@ -165,6 +186,19 @@ namespace QoLInc
             }
             TechLevel.CleanTechLevels(techs, features);
             float duration = Type.DevTime(features, Category, Company, techs, systems, framework, createFramework, Product);
+            // Simulate dates the first design using its original tech, then prices and
+            // schedules with the limited tech. PickReleaseDate clears the flag at queue pickup.
+            try
+            {
+                if ((bool)FirstLaunch.GetValue(Company))
+                {
+                    if (!(duration > 0) || Single.IsInfinity(duration)) return Reject("invalid development time");
+                    int months = UnityEngine.Mathf.RoundToInt(GameData.ProjectDevTimeGeneric(UnityEngine.Mathf.RoundToInt(duration)));
+                    LimitInitialTechs(Company, techs, Category, now - months);
+                    duration = Type.DevTime(features, Category, Company, techs, systems, framework, createFramework, Product);
+                }
+            }
+            catch (Exception) { return Reject("first launch technology check failed"); }
             bool subscription = Product != null && Product.SubscriptionBased;
             float price = SimulatedCompany.PickPrice(Type, Category, subscription, features, techs, Company.BusinessSavy);
             if (!(duration > 0 && price > 0) || Single.IsInfinity(duration) || Single.IsInfinity(price))
