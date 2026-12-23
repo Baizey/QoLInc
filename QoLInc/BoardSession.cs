@@ -46,7 +46,8 @@ namespace QoLInc
             {
                 // Freeze the partial duration before cancellation can wake the worker.
                 if (times != null) times.Interrupt();
-                Stop.Cancel();
+                try { Stop.Cancel(); }
+                catch (AggregateException) { } // A throwing callback must not strand the other workers.
             }
 
             public void Run(object unused)
@@ -103,11 +104,8 @@ namespace QoLInc
         private void Close(GameSettings game)
         {
             if (meeting == null) return;
-            foreach (KeyValuePair<uint, Turn> pair in active)
-            {
-                pair.Value.Cancel();
-                Checkpoint(game, pair.Key, pair.Value);
-            }
+            foreach (Turn turn in active.Values) turn.Cancel();
+            foreach (KeyValuePair<uint, Turn> pair in active) Checkpoint(game, pair.Key, pair.Value);
             if (journal != null && briefs != null) journal.Record(meeting, briefs, orders, reports, calls);
             unfinished.AddRange(queue);
             unfinished.AddRange(active.Keys);
@@ -118,8 +116,8 @@ namespace QoLInc
 
         public void Stop(GameSettings game, string reason)
         {
-            Close(game);
-            council.Stop(reason);
+            try { Close(game); }
+            finally { council.Stop(reason); }
         }
 
         public void Update(GameSettings game, SDateTime now)

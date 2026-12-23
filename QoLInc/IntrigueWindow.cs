@@ -146,7 +146,7 @@ namespace QoLInc
             string session = account.Login.RemovalPending ? " · Keyring save unconfirmed" :
                 !account.Login.Persistent ? " · Session only" : "";
             string firms = plans.Count == 1 ? "1 executive" : plans.Count + " executives";
-            status.text = confirm ? "All current and future eligible rivals · " + CodexApi.Model + " · Monthly until stopped" + logging +
+            status.text = confirm ? "Override strategy for current and future rivals · " + CodexApi.Model + " monthly until stopped" + logging +
                 "\nUse your plan and share staff, plans, finances, R&D and markets with OpenAI? Actions persist." :
                 account.RemovalFailed ? "Could not confirm removal · Unlock the keyring and retry" :
                 account.Message ?? (firms + " · " +

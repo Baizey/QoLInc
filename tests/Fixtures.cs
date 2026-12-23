@@ -29,6 +29,12 @@ struct SDateTime
     {
         return new SDateTime { Year = (end.ToInt() - start.ToInt()) / (12 * GameSettings.DaysPerMonth * 1440) };
     }
+    public static SDateTime operator -(SDateTime date, int months)
+    {
+        date.Month -= months;
+        while (date.Month < 0) { date.Month += 12; date.Year--; }
+        return date;
+    }
     public static SDateTime operator +(SDateTime date, int months)
     {
         date.Month += months;

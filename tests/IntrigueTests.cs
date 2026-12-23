@@ -53,12 +53,12 @@ partial class IntrigueTests
         data["IntrigueEnabled"] = true;
         council.Load(data);
         council.Begin(game, Date(0));
-        Check(!council.Enabled() && council.Pending == null, "Legacy toggle granted consent");
+        Check(!council.Enabled() && council.Pending == null && !council.Controls(game, firm), "Legacy toggle granted consent");
         Start();
         Meeting stopped = council.Pending;
         Map cut = Order("cut", 0, 1300);
         council.Stop("Off");
-        Check(!council.Enabled() && council.Pending == null, "Stop left a meeting active");
+        Check(!council.Enabled() && council.Pending == null && !council.Controls(game, firm), "Stop left a meeting active");
         Check(council.Finish(game, Date(0), stopped, firm.ID, cut, null) == null &&
             shop.Changes == 0 && council.History.Count == 0, "Applied after stopping");
         council.Start(game, Date(0));
@@ -73,7 +73,7 @@ partial class IntrigueTests
         council.Save(data);
         RivalCouncil loaded = new RivalCouncil();
         loaded.Load(data);
-        Check(!loaded.Enabled() && loaded.History.Count == 1, "Resumed automatically");
+        Check(!loaded.Enabled() && loaded.History.Count == 1 && !loaded.Controls(game, firm), "Resumed automatically");
         Check(loaded.RecordFor(RivalCouncil.Executives(game)[0]).Minute.Contains("grow"), "No board memory");
         firm.LeadDesigner = new Employee { Name = "Successor" };
         Check(loaded.RecordFor(RivalCouncil.Executives(game)[0]).Minute == "", "Successor inherited personal notes");
@@ -106,6 +106,7 @@ partial class IntrigueTests
         council.Stop("Test");
         Start();
         game.IsNetworkMode = true;
+        Check(!council.Controls(game, firm), "Overrode a network company");
         Check(council.Finish(game, Date(0), council.Pending, firm.ID, valid, null) == null && shop.Changes == 0,
             "Applied in network mode");
         game.IsNetworkMode = false;
@@ -320,14 +321,14 @@ partial class IntrigueTests
         DistributionPlatform shop = Store(firm, .15f, .20f);
         Employee lead = firm.LeadDesigner;
         council.Begin(game, Date(0));
-        Check(council.Pending == null, "New company joined an empty month late");
+        Check(council.Controls(game, firm) && council.Pending == null, "New firm needs control but no late turn");
         council.Begin(game, Date(1));
         Finish(1, firm.ID, Plan("hold", 0, 0, "Personal strategy", "Next step", "Lesson"));
         council.Begin(game, Date(2));
         Meeting old = council.Pending;
         council.Progress(game, old, firm.ID, "inspect_operations");
         firm.LeadDesigner = null;
-        Check(!council.Authorized(game, old, firm.ID) &&
+        Check(!council.Controls(game, firm) && !council.Authorized(game, old, firm.ID) &&
             Finish(2, firm.ID, Order("cut", 0, 1400)).Status == "skipped" && shop.Changes == 0,
             "Vacant firm executed a stale order");
         council.Begin(game, Date(3));
@@ -353,6 +354,7 @@ partial class IntrigueTests
         game.simulation.Companies.Remove(other.ID);
         SimulatedCompany replacement = Rival(other.ID, 10);
         replacement.LeadDesigner = lead;
+        Check(!council.Controls(game, other) && council.Controls(game, replacement), "Recycled identity controlled stale company");
         Check(Finish(5, other.ID, Order("hold", 0, 0)).Status == "skipped", "Reused ID inherited an order");
         firm.Bankrupt = true;
         council.Begin(game, Date(6));
@@ -377,7 +379,7 @@ partial class IntrigueTests
         SimulatedCompany independent = Rival(3, 10);
         Start();
         acquired.TakeOver = Date(1);
-        Check(!council.Authorized(game, council.Pending, acquired.ID), "Kept a turn during takeover");
+        Check(!council.Controls(game, acquired) && !council.Authorized(game, council.Pending, acquired.ID), "Kept a turn during takeover");
         acquired.TakeOver = null;
         Check(Finish(0, acquired.ID, Order("hold", 0, 0)).Status == "skipped", "Reinstated a revoked turn");
         Finish(0, independent.ID, Order("hold", 0, 0));
@@ -401,6 +403,9 @@ partial class IntrigueTests
         Start();
         Meeting meeting = council.Pending;
         SimulatedCompany late = Rival(86, 20);
+        foreach (SimulatedCompany company in game.simulation.Companies.Values)
+            Check(council.Controls(game, company) == (meeting.Actor(company.ID) != null || company == late),
+                "Strategy guard disagreed with eligibility");
         Check(meeting.Count == size && meeting.Actor(late.ID) == null && !council.Authorized(game, meeting, late.ID),
             "New company joined in-flight meeting");
         for (uint id = 2; id < size + 2; id++)
@@ -434,6 +439,7 @@ partial class IntrigueTests
         new IntrigueTests().Succession();
         new IntrigueTests().HiringPoolChanges();
         new IntrigueTests().ProductStrategy();
+        new IntrigueTests().FirstProduct();
         new IntrigueTests().ProductProtections();
         new IntrigueTests().DevelopmentEligibility();
         new IntrigueTests().Consent();

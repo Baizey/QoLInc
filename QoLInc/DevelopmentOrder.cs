@@ -1,11 +1,36 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 
 namespace QoLInc
 {
     internal class DevelopmentOrder : ProductOrder
     {
+        private delegate void LimitTechs(SimulatedCompany company, Dictionary<string, TechLevel> techs,
+            SoftwareCategory category, SDateTime cutoff);
+        private static readonly FieldInfo FirstLaunch;
+        private static readonly LimitTechs LimitInitialTechs;
+
+        static DevelopmentOrder()
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            try
+            {
+                FirstLaunch = typeof(SimulatedCompany).GetField("_firstLaunch", flags);
+                if (FirstLaunch == null || !FirstLaunch.IsPrivate || FirstLaunch.FieldType != typeof(bool)) return;
+                MethodInfo limit = typeof(SimulatedCompany).GetMethod("LimitInitialTechs", flags | BindingFlags.ExactBinding,
+                    null, new System.Type[] { typeof(Dictionary<string, TechLevel>), typeof(SoftwareCategory), typeof(SDateTime) }, null);
+                if (limit != null && limit.IsPrivate && limit.ReturnType == typeof(void) && !limit.IsGenericMethod)
+                    LimitInitialTechs = (LimitTechs)Delegate.CreateDelegate(typeof(LimitTechs), limit);
+            }
+            catch (Exception) { } // Incompatible game build: do not offer development or start executive control.
+        }
+
+        public static bool FirstLaunchAvailable { get { return LimitInitialTechs != null; } }
+
+        public SimulatedCompany.ProductPrototype Queued { get; private set; }
+
         public DevelopmentOrder(SimulatedCompany company, SoftwareType type, SoftwareCategory category, SoftwareProduct predecessor)
             : base(company, type, category, predecessor) { }
 
@@ -18,16 +43,14 @@ namespace QoLInc
         {
             SoftwareType current;
             SoftwareCategory category;
-            if (!market.SoftwareTypes.TryGetValue(Type.Name, out current) || current != Type || Type == market.DigitalDistSoft ||
+            if (!FirstLaunchAvailable || !market.SoftwareTypes.TryGetValue(Type.Name, out current) ||
+                current != Type || Type == market.DigitalDistSoft ||
                 !Type.Categories.TryGetValue(Category.Name, out category) || category != Category || Category.Hidden ||
                 Category.Hardware || !Type.IsUnlocked(now.Year) || !Category.IsUnlocked(now.Year) ||
                 !Company.CompatibleSoftware(Type.Name, Category.Name) || Company.ProjectQueue.Count != 0 ||
                 !(Company.Money > 0) || !Company.CanMakeTransaction(-Company.Money * .1)) return false;
             foreach (SimulatedCompany.ProductPrototype project in Company.Releases)
                 if (project.Category == Category) return false;
-            // The engine privately limits tech for a company's first launch.
-            // Leave that launch to vanilla. Bought IP alone doesn't qualify.
-            if (!Company.Products.Exists(p => p.DevCompany == Company && !p.Traded && !p.IsMock)) return false;
             return Product == null || (Owned(market) && Product.Submarkets != null &&
                 (!Product.DesignerOwned || Product.LeadDesigner == Company.LeadDesigner) && Company.CanMakeSequel(Product));
         }
@@ -139,7 +162,7 @@ namespace QoLInc
             bool frameworks = Company.Type.Frameworks;
             SoftwareFramework framework = frameworks ? SimulatedCompany.FindFramework(Company, Category, now, Company.BusinessSavy) : null;
             bool createFramework = frameworks && framework == null && Category.Iterative > .5f;
-            // Use currently available technology. Leave automatic research to vanilla.
+            // Use currently available technology. Research starts are separate executive orders.
             Dictionary<string, TechLevel> techs = SimulatedCompany.PickTechs(Category, now, needs, framework, Company);
             if (techs == null) return Reject("required technology or tool unavailable");
             double[] audience = Product == null ? SimulatedCompany.PickMarketFocus(Category, .75f + Company.BusinessSavy * .2f, now)
@@ -165,9 +188,23 @@ namespace QoLInc
             }
             TechLevel.CleanTechLevels(techs, features);
             float duration = Type.DevTime(features, Category, Company, techs, systems, framework, createFramework, Product);
+            if (!(duration > 0) || Single.IsInfinity(duration)) return Reject("invalid development time");
+            // Simulate dates the first design using its original tech, then prices and
+            // schedules with the limited tech. PickReleaseDate clears the flag at queue pickup.
+            try
+            {
+                if ((bool)FirstLaunch.GetValue(Company))
+                {
+                    int months = UnityEngine.Mathf.RoundToInt(GameData.ProjectDevTimeGeneric(UnityEngine.Mathf.RoundToInt(duration)));
+                    LimitInitialTechs(Company, techs, Category, now - months);
+                }
+            }
+            catch (Exception) { return Reject("first launch technology check failed"); }
+            // Vanilla excludes framework work when budgeting premarketing.
+            float campaignTime = Type.DevTime(features, Category, Company, techs, systems, null, false, Product);
             bool subscription = Product != null && Product.SubscriptionBased;
             float price = SimulatedCompany.PickPrice(Type, Category, subscription, features, techs, Company.BusinessSavy);
-            if (!(duration > 0 && price > 0) || Single.IsInfinity(duration) || Single.IsInfinity(price))
+            if (!(campaignTime > 0 && price > 0) || Single.IsInfinity(campaignTime) || Single.IsInfinity(price))
                 return Reject("invalid development time or price");
             string name = Product == null ? market.GenerateProductName(Category, null, false) :
                 market.GenerateProductSequalName(Product.Name, false);
@@ -179,13 +216,14 @@ namespace QoLInc
             double code = Company.PickQuality(false, true), art = Company.PickQuality(true, true);
             double codeQuality = Company.PickQuality(false, false), artQuality = Company.PickQuality(true, false);
             string newFramework = createFramework ? market.GenerateFrameworkName(null) : null;
-            KeyValuePair<double, double> launch = Company.Premarket(duration);
+            KeyValuePair<double, double> launch = Company.Premarket(campaignTime);
             try
             {
                 SimulatedCompany.ProductPrototype prototype = new SimulatedCompany.ProductPrototype(name, Type, Category,
                     required, systems, code, art, codeQuality, artQuality, price, subscription, audience, Company,
                     false, (float)launch.Key, Product, features, techs, launch.Value, framework, newFramework);
                 Company.ProjectQueue.Add(prototype);
+                Queued = prototype;
             }
             catch (Exception)
             {

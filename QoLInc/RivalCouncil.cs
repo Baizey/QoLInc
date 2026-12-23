@@ -9,6 +9,8 @@ namespace QoLInc
         public string Status = "Codex off";
         public Meeting Pending;
         private bool enabled;
+        private readonly Dictionary<uint, SimulatedCompany.ProductPrototype> commissions =
+            new Dictionary<uint, SimulatedCompany.ProductPrototype>();
         public bool Enabled() { return enabled; }
         private int lastMonth = -1, vacantMonth = -1;
         private Dictionary<uint, BoardRecord> records = new Dictionary<uint, BoardRecord>();
@@ -57,6 +59,24 @@ namespace QoLInc
             return EligibleCompany(game, company) && company.LeadDesigner != null;
         }
 
+        // Checked by the native strategy guards for each company as it acts,
+        // even between meetings. A vacancy must be allowed to fill itself.
+        public bool Controls(GameSettings game, SimulatedCompany company)
+        {
+            return enabled && Available(game) && Eligible(game, company);
+        }
+
+        // Only a project commissioned in this session may rejoin the native
+        // work-offer branch. Never infer ownership from a name or queue slot.
+        public bool ClaimStart(SimulatedCompany company, SimulatedCompany.ProductPrototype project)
+        {
+            SimulatedCompany.ProductPrototype commissioned;
+            if (!enabled || !commissions.TryGetValue(company.ID, out commissioned) ||
+                !Object.ReferenceEquals(project, commissioned) || project.DevCompany != company) return false;
+            commissions.Remove(company.ID);
+            return !project.InHouse && !project.PrintDeal && !project.IsInDeal();
+        }
+
         public bool Tradable(GameSettings game, SimulatedCompany company, int month)
         {
             int ready;
@@ -94,6 +114,7 @@ namespace QoLInc
         public void Stop(string reason)
         {
             enabled = false;
+            commissions.Clear();
             vacantMonth = -1;
             Pending = null;
             Status = reason;
@@ -116,6 +137,12 @@ namespace QoLInc
                 if (month >= cooldown[id] || !game.simulation.Companies.ContainsKey(id)) cooldown.Remove(id);
             foreach (uint id in new List<uint>(records.Keys))
                 if (!game.simulation.Companies.ContainsKey(id)) records.Remove(id);
+            foreach (uint id in new List<uint>(commissions.Keys))
+            {
+                SimulatedCompany owner;
+                if (!game.simulation.Companies.TryGetValue(id, out owner) || !Controls(game, owner) ||
+                    !owner.ProjectQueue.Contains(commissions[id])) commissions.Remove(id);
+            }
             // Confirmation covers the whole market. Freeze identities only for this meeting.
             List<Executive> participants = Executives(game);
             if (participants.Count == 0)
@@ -177,7 +204,12 @@ namespace QoLInc
             Executive actor = order.Actor;
             SimulatedCompany company = actor.Company;
             string action = null;
-            if (order.Instruction != null) action = order.Instruction.Execute(game.simulation, now, order.Amount);
+            if (order.Instruction != null)
+            {
+                action = order.Instruction.Execute(game.simulation, now, order.Amount);
+                DevelopmentOrder design = order.Instruction as DevelopmentOrder;
+                if (action != null && design != null) commissions[company.ID] = design.Queued;
+            }
             else if (order.Kind == "hold") action = "Held";
             else if (order.Kind == "cut" && actor.SetCut(game, order.Amount))
                 action = "Fee → " + (order.Amount / 10000.0).ToString("P2");
