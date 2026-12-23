@@ -3,8 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 rehearse=false
 build=false
+wallet=false
 managed="$HOME/.local/share/Steam/steamapps/common/Software Inc/Software Inc_Data/Managed"
-if [[ ${1:-} == --build ]]; then
+if [[ ${1:-} == --wallet-test ]]; then
+    wallet=true
+    shift
+    managed="${1:-$managed}"
+elif [[ ${1:-} == --build ]]; then
     build=true
     shift
     managed="${1:-$managed}"
@@ -32,13 +37,18 @@ for lib in Assembly-CSharp Assembly-CSharp-firstpass UnityEngine UnityEngine.Cor
 done
 "${compiler[@]}" "${base[@]}" "${refs[@]}" -target:library -out:"$work/QoLInc.dll" QoLInc/*.cs
 printf 'Game API compile passed.\n'
+if $wallet; then
+    "${compiler[@]}" "${base[@]}" -out:"$work/wallet.exe" QoLInc/{CodexHttp,TokenVault,KdeWallet}.cs tests/wallet/Smoke.cs
+    python3 tests/wallet/mock.py dotnet exec --runtimeconfig "$sdk/dotnet.runtimeconfig.json" "$work/wallet.exe"
+    exit
+fi
 if $build; then
     mkdir -p build
     cp "$work/QoLInc.dll" build/QoLInc.dll
     printf 'Built %s/build/QoLInc.dll\n' "$PWD"
     exit
 fi
-"${compiler[@]}" "${base[@]}" -out:"$work/tests.exe" QoLInc/{ShiftClock,Arrivals,StaffPlan,StaffChanges,PatchQueue,Portfolio,StoreAccounts,Executive,BoardRecord,Meeting,ProductDesk,DevelopmentOrder,Operations,ResearchOrder,Appointment,RivalCouncil,Json,TokenVault,CodexLogin,CodexHttp,CodexApi,Briefing,ExecutiveTurn,BoardSession,BoardJournal,ChatAccount}.cs tests/*.cs
+"${compiler[@]}" "${base[@]}" -out:"$work/tests.exe" QoLInc/{ShiftClock,Arrivals,StaffPlan,StaffChanges,PatchQueue,Portfolio,StoreAccounts,Executive,BoardRecord,Meeting,ProductDesk,DevelopmentOrder,Operations,ResearchOrder,Appointment,RivalCouncil,Json,TokenVault,KdeWallet,CodexLogin,CodexHttp,CodexApi,Briefing,ExecutiveTurn,BoardSession,BoardJournal,ChatAccount}.cs tests/*.cs
 runner=(dotnet exec --runtimeconfig "$sdk/dotnet.runtimeconfig.json" "$work/tests.exe")
 if $rehearse; then
     node tests/rehearse.mjs "$@" -- "${runner[@]}" --rehearse

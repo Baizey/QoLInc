@@ -6,7 +6,7 @@ namespace QoLInc
     public class CorporateIntrigue : ModBehaviour
     {
         private RivalCouncil council = new RivalCouncil();
-        private readonly ChatAccount account = new ChatAccount(new CodexLogin(new TokenVault()));
+        private readonly ChatAccount account = new ChatAccount(new CodexLogin(TokenVault.Desktop()));
         private MarketTool tool;
         private BoardSession board;
 

@@ -85,6 +85,7 @@ namespace QoLInc
             // session-only user in a retry loop on a machine without a vault.
             removalPending |= persistent;
             persistent = false;
+            if (!removalPending) return;
             try { vault.Clear(); removalPending = false; }
             catch (Exception) { }
         }
@@ -195,6 +196,7 @@ namespace QoLInc
                 // work. A new browser login, by contrast, must not be published.
                 if (signingIn) cancel.ThrowIfCancellationRequested();
                 try { vault.Save(next); persistent = true; removalPending = false; }
+                catch (UnconfirmedVaultWrite) { removalPending = true; ClearVault(); }
                 catch (Exception) { ClearVault(); }
                 if (owner != session)
                 {
