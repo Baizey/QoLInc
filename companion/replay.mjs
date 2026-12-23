@@ -44,7 +44,9 @@ function append(meetings, line) {
 
 // Targets are temporary IDs. Resolve names only in this executive's own reports.
 const actions = {
-  hold: [], cut: ["bp"], buy: ["shares", "list_investments"], develop: [null, "research_markets", "opportunities"],
+  hold: [], cut: ["bp"], buy: ["shares", "list_investments"], sell: ["shares", "list_investments"],
+  accept: [null, "list_investments"], decline: [null, "list_investments"], withdraw: [null, "list_investments"],
+  counter: ["dollars", "list_investments"], develop: [null, "research_markets", "opportunities"],
   reprice: ["cents", "inspect_portfolio", "releases"], release: [null, "inspect_operations", "launches"],
   delay: ["months", "inspect_operations", "launches"], promote: ["dollars", "inspect_operations", "campaigns"],
   research: [null, "inspect_operations", "research"], appoint: [null, "inspect_operations", "candidates"],
@@ -63,9 +65,12 @@ function proposal({ briefing, order, reports, issue }) {
     const data = reports.find(r => r.name === report)?.data;
     const rows = section ? data?.[section] : data;
     const row = rows.find(r => r.id === target);
-    check((report === "list_investments" ? row.buyer : row.actorId) === briefing.actor.id);
+    check((kind === "buy" ? row.buyer : row.actorId) === briefing.actor.id);
     const label = row?.issuer ?? row?.name ?? row?.spec ?? row?.category;
     action += ` #${target}` + (label ? ` ${quote(label)}` : "");
+    if (report === "list_investments" && (row.side === "incoming" || row.side === "sent")) {
+      action += ` (ticket ${row.ticket}, ${row.shares} shares for ${row.total} dollars, due ${row.deadline})`;
+    }
   }
   if (unit) action += ` ${amount} ${unit}`;
   const plan = ["strategy", "checkpoint", "lessons"].map(key => {
@@ -81,7 +86,7 @@ function proposal({ briefing, order, reports, issue }) {
 const delta = new Intl.NumberFormat("en-US", { signDisplay: "exceptZero", maximumFractionDigits: 2 });
 const monthIndex = month => Number(month.slice(3)) * 12 + Number(month.slice(0, 2));
 
-function metrics({ briefing: { actor, counts }, reports, calls, callMs, interruptedCallMs }) {
+function metrics({ briefing: { actor, counts, tradeNews = [] }, reports, calls, callMs, interruptedCallMs }) {
   const facts = [`cash ${actor.cash}`, `fans ${actor.fans}`];
   if (calls !== undefined) {
     check(Number.isSafeInteger(calls) && calls > 0);
@@ -105,7 +110,8 @@ function metrics({ briefing: { actor, counts }, reports, calls, callMs, interrup
   const ledger = reports.find(r => r.name === "inspect_operations")?.data.ledger;
   const sales = ledger?.find(row => row.actorId === actor.id && row.category === "Sales");
   if (Number.isFinite(sales?.latest)) facts.push(`last closed sales ${sales.latest}`);
-  return facts.join(" · ");
+  check(Array.isArray(tradeNews));
+  return facts.join(" · ") + tradeNews.map(item => `\n    Trade news: ${quote(item)}`).join("");
 }
 
 export function review(text) {

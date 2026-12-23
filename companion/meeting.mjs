@@ -1,6 +1,6 @@
 import { isUtf8 } from "node:buffer";
 import { issueText, providerFault, TurnFault } from "./failures.mjs";
-import { decide, planLimits, validLine } from "./executive.mjs";
+import { decide, planLimits, validEquityTerms, validLine } from "./executive.mjs";
 
 export const concurrentExecutives = 24;
 const encode = s => Buffer.from(s).toString("base64");
@@ -68,7 +68,7 @@ export function request(settings, session) {
   if (!/^[a-f0-9]{32}:[a-f0-9]{32}:[A-Za-z0-9+/]+=*$/.test(line)) throw new Error("Invalid meeting envelope");
   const [, id, payload] = line.split(":");
   const snapshot = {
-    actors: [], stores: [], quotes: [], markets: [], releases: [], projects: [], opportunities: [], financials: [],
+    actors: [], stores: [], quotes: [], equity: [], tradeNews: [], markets: [], releases: [], projects: [], opportunities: [], financials: [],
     ledger: [], launches: [], campaigns: [], research: [], staff: [], candidates: [], continuity: [], holdings: [],
   };
   const rows = text(payload).replace(/\n$/, "").split("\n");
@@ -94,6 +94,16 @@ export function request(settings, session) {
       id: number(f[0]), buyer: number(f[1]), issuer: text(f[2]), holder: text(f[3]), price: number(f[4]),
       maxShares: number(f[5]), totalShares: number(f[6]), fans: number(f[7]), owned: number(f[8]),
     });
+    else if (tag === "equity" && f.length === 16) {
+      const row = {
+        actorId: uint(f[0]), id: uint(f[1], 1), side: f[2], issuer: text(f[3]), holder: text(f[4]), buyerName: text(f[5]),
+        price: number(f[6]), maxShares: uint(f[7]), totalShares: uint(f[8]), fans: number(f[9]), owned: number(f[10]),
+        ticket: uint(f[11]), shares: uint(f[12]), total: uint(f[13]), maxTotal: uint(f[14]), deadline: f[15],
+      };
+      if (!validEquityTerms(row)) throw new Error("Invalid equity terms");
+      snapshot.equity.push(row);
+    }
+    else if (tag === "tradeNews" && f.length === 2) snapshot.tradeNews.push({ actorId: uint(f[0]), text: text(f[1]) });
     else if (tag === "market" && f.length === 8) snapshot.markets.push({
       actorId: uint(f[0]), category: text(f[1]), recognition: number(f[2]), totalUsers: number(f[3]),
       leader: text(f[4]), topProduct: text(f[5]), topUsers: number(f[6]), topPrice: number(f[7]),
@@ -140,7 +150,8 @@ export function request(settings, session) {
   const ids = new Set(snapshot.actors.map(actor => actor.id));
   if (!snapshot.month || !ids.size || ids.size !== snapshot.actors.length)
     throw new Error("Invalid meeting roster");
-  for (const rows of [snapshot.continuity, snapshot.holdings, snapshot.markets, snapshot.releases, snapshot.projects, snapshot.opportunities,
+  for (const rows of [snapshot.continuity, snapshot.holdings, snapshot.equity, snapshot.tradeNews,
+    snapshot.markets, snapshot.releases, snapshot.projects, snapshot.opportunities,
     snapshot.financials, snapshot.ledger, snapshot.launches, snapshot.campaigns, snapshot.research, snapshot.staff, snapshot.candidates]) {
     if (rows.some(row => !ids.has(row.actorId))) throw new Error("Invalid market actor");
   }

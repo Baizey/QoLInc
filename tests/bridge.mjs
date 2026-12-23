@@ -75,14 +75,17 @@ try {
   const [following] = await next;
   const resumed = request("[IntrigueRequest]\n" + following + "\n", session);
   assert.notEqual(resumed.id, id);
+  assert.ok(resumed.snapshot.equity.every(row => row.side === "sell"));
   const followup = await convene(resumed.snapshot, async ({ messages }) => {
     const { month, actor, continuity, research, projects, holdings } = JSON.parse(messages[0].content);
     assert.equal(month, "02/1990");
     if (actor.id === 2) {
-      assert.deepEqual(holdings, [{ actorId: 2, issuer: "Firm 4", stake: 0.01, price: 3500, value: 350000 }]);
-      assert.equal(resumed.snapshot.quotes.filter(q => q.buyer === actor.id).length, 0);
+      assert.deepEqual(holdings, []);
+      assert.ok(resumed.snapshot.quotes.some(q => q.buyer === actor.id && q.issuer === "Firm 4" && q.holder === "Firm 3"));
+      assert.match(continuity.lastAttempt, /offered/i);
+      assert.doesNotMatch(continuity.lastAttempt, /bought/i);
     } else if (actor.id === 3) {
-      assert.deepEqual(holdings, [{ actorId: 3, issuer: "Firm 4", stake: 0.09, price: 3500, value: 3150000 }]);
+      assert.deepEqual(holdings, [{ actorId: 3, issuer: "Firm 4", stake: 0.1, price: 3500, value: 3500000 }]);
     } else assert.deepEqual(holdings, []);
     assert.equal(continuity.strategy, "Plan for " + actor.id);
     assert.equal(continuity.revised, "01/1990");

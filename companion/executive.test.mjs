@@ -61,7 +61,7 @@ test("blends only authored traits and ends with a competitive choice, including 
   });
 });
 
-test("isolates the actor, gives Pi both requested reports and accepts the model's exact purchase", async () => {
+test("isolates the actor, gives Pi both requested reports and accepts the model's exact buy offer", async () => {
   const { signal } = new AbortController();
   const research = reply(
     { type: "thinking", thinking: "", thinkingSignature: "opaque" },
@@ -84,7 +84,7 @@ test("isolates the actor, gives Pi both requested reports and accepts the model'
     }
     assert.equal(user.role, "user");
     assert.deepEqual(JSON.parse(user.content), {
-      month: snapshot.month, actor, financial: null, continuity: null, projects: [], research: [], holdings: [],
+      month: snapshot.month, actor, financial: null, continuity: null, projects: [], research: [], holdings: [], tradeNews: [],
       counts: { projects: 0, releases: 0, opportunities: 0 },
     });
     assert.doesNotMatch(JSON.stringify(context), /Private rival/);
