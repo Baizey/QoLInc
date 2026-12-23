@@ -32,6 +32,7 @@ class Smoke
                 vault.Clear();
                 Check(vault.Load() == null);
                 break;
+            case "expired":
             case "locked":
                 try { vault.Clear(); }
                 catch (CodexFault) { return; }

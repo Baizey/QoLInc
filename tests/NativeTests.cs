@@ -10,8 +10,17 @@ internal static class NativeTests
     {
         public string Value;
         public string Load() { return Value; }
-        public void Save(string value) { Value = value; }
-        public void Clear() { Value = null; }
+        public bool Uncertain;
+        public void Save(string value)
+        {
+            Value = value;
+            if (Uncertain) throw new UnconfirmedVaultWrite();
+        }
+        public void Clear()
+        {
+            if (Uncertain) throw new Exception();
+            Value = null;
+        }
     }
 
     public static void Until(Func<bool> done)
@@ -59,6 +68,18 @@ internal static class NativeTests
         restart.Click();
         Until(delegate { restart.Update(show); return !restart.Busy; });
         if (restart.Ready || vault.Value != null) throw new Exception("Sign out did not clear the keyring");
+        vault.Uncertain = true;
+        restart.Click();
+        Until(delegate { restart.Update(show); return !restart.Busy; });
+        if (!restart.Ready || !restart.Login.RemovalPending || restart.RemovalFailed || restart.Message != null)
+            throw new Exception("Unconfirmed save displayed a failed sign-out");
+        restart.Click();
+        Until(delegate { restart.Update(show); return !restart.Busy; });
+        if (restart.Ready || !restart.RemovalFailed) throw new Exception("Missing retry after failed removal");
+        vault.Uncertain = false;
+        restart.Click();
+        Until(delegate { restart.Update(show); return !restart.Busy; });
+        if (restart.RemovalFailed || restart.Message != null || vault.Value != null) throw new Exception("Removal retry failed");
         browser.Close();
     }
 

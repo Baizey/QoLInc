@@ -73,7 +73,9 @@ namespace QoLInc
             if (finished)
             {
                 signingIn = false;
-                Message = Login.RemovalPending ? "Could not remove saved sign-in · Unlock the keyring and retry" : error;
+                // The window derives keyring status from the current login. A
+                // later token rotation can resolve an uncertain browser save.
+                Message = error;
                 pendingUrl = Link = null;
                 job.Dispose();
                 job = null;

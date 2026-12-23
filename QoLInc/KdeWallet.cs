@@ -64,7 +64,11 @@ namespace QoLInc
                     // A locked wallet can report false for both hasFolder and
                     // hasEntry. Do not mistake a stale handle for a deletion.
                     bool valid = (bool)bus.Call("isOpen", "b", handle);
-                    if ((int)bus.Call("close", "i", handle, false, App) != 0 || !valid) throw Unavailable();
+                    int result = (int)bus.Call("close", "i", handle, false, App);
+                    // KDE 6.32 returns 1 for a non-forcing close of a live
+                    // handle, but also for a missing one. Confirm it stayed open.
+                    if (!valid || (result != 0 && (result != 1 || !(bool)bus.Call("isOpen", "b", handle))))
+                        throw Unavailable();
                 }
             }
         }

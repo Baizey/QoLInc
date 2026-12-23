@@ -21,6 +21,8 @@ class Wallet(dbus.service.Object):
     mode = ""
     handles = 0
     lookups = 0
+    keep_open = False
+    invalidated = False
 
     @dbus.service.method(API, in_signature="", out_signature="s")
     def localWallet(self):
@@ -33,7 +35,7 @@ class Wallet(dbus.service.Object):
 
     @dbus.service.method(API, in_signature="i", out_signature="b")
     def isOpen(self, handle):
-        return handle == 42 and self.mode != "locked"
+        return handle == 42 and self.mode != "locked" and not self.invalidated
 
     @dbus.service.method(API, in_signature="sxs", out_signature="i")
     def open(self, name, window, app):
@@ -47,7 +49,9 @@ class Wallet(dbus.service.Object):
     def close(self, handle, force, app):
         assert (handle, force, app) == (42, False, "QoLInc")
         self.handles -= 1
-        return 0
+        self.invalidated = self.mode == "expired"
+        # KDE 6.32 leaves a valid handle open on close(handle, false, app).
+        return 1 if self.keep_open or self.invalidated else 0
 
     @dbus.service.method(API, in_signature="iss", out_signature="b")
     def hasFolder(self, handle, folder, app):
@@ -91,14 +95,17 @@ def run(address):
     loop = GLib.MainLoop()
     threading.Thread(target=loop.run, daemon=True).start()
     env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address, XDG_CURRENT_DESKTOP="KDE")
-    for mode in ("save", "rotate", "clear", "denied", "rejected", "lost", "locked"):
-        wallet.mode = mode
-        wallet.lookups = 0
-        subprocess.run([*sys.argv[1:], address, mode], env=env, check=True, timeout=15)
-        assert wallet.handles == 0
-    assert not wallet.token
+    for wallet.keep_open in (False, True):
+        wallet.folder = False
+        for mode in ("save", "rotate", "clear", "denied", "rejected", "lost", "locked", "expired"):
+            wallet.mode = mode
+            wallet.lookups = 0
+            wallet.invalidated = False
+            subprocess.run([*sys.argv[1:], address, mode], env=env, check=True, timeout=15)
+            assert wallet.handles == 0
+        assert not wallet.token
     loop.quit()
-    print("Passed: mock KWallet sign-in, restart, rotation, deletion, denial and write failure.")
+    print("Passed: mock KWallet close and keep-open, sign-in, restart, rotation, deletion, denial and write failure.")
 
 
 work = Path(os.environ["TMPDIR"]).resolve()
