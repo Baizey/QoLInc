@@ -14,16 +14,17 @@ namespace QoLInc
             public readonly CancellationTokenSource Stop = new CancellationTokenSource();
             public readonly Briefing Brief;
             private readonly CompleteTurn complete;
+            private readonly BoardJournal.CallTimes times;
             public volatile string Reports;
-            public volatile int Calls;
             public volatile bool Done;
             public Map Order;
             public string Failure;
 
-            public Turn(Briefing brief, CompleteTurn complete)
+            public Turn(Briefing brief, CompleteTurn complete, BoardJournal.CallTimes times)
             {
                 Brief = brief;
                 this.complete = complete;
+                this.times = times;
                 object resume;
                 List<string> names = new List<string>();
                 if (brief.Opening.TryGetValue("resume", out resume) && resume != null)
@@ -34,14 +35,24 @@ namespace QoLInc
             private List<Map> Ask(string instructions, List<object> input, List<object> tools, CancellationToken cancel)
             {
                 cancel.ThrowIfCancellationRequested();
-                Calls++;
-                return complete(instructions, input, tools, cancel);
+                if (times == null) return complete(instructions, input, tools, cancel);
+                times.Begin();
+                try { return complete(instructions, input, tools, cancel); }
+                catch (OperationCanceledException) { times.Interrupt(); throw; }
+                finally { times.End(); }
+            }
+
+            public void Cancel()
+            {
+                // Freeze the partial duration before cancellation can wake the worker.
+                if (times != null) times.Interrupt();
+                Stop.Cancel();
             }
 
             public void Run(object unused)
             {
                 try { Order = ExecutiveTurn.Decide(Brief, Ask, delegate(string names) { Reports = names; }, Stop.Token); }
-                catch (CodexFault fault) { Failure = fault.Message; }
+                catch (CodexFault fault) { Failure = BoardJournal.FailureLabel(fault); }
                 catch (Exception) { Failure = "Could not complete turn"; }
                 finally { Done = true; }
             }
@@ -52,7 +63,7 @@ namespace QoLInc
         private readonly BoardJournal journal;
         private readonly Dictionary<uint, Turn> active = new Dictionary<uint, Turn>();
         private readonly Dictionary<uint, string> reports = new Dictionary<uint, string>();
-        private readonly Dictionary<uint, int> calls = new Dictionary<uint, int>();
+        private readonly Dictionary<uint, BoardJournal.CallTimes> calls = new Dictionary<uint, BoardJournal.CallTimes>();
         private readonly Dictionary<uint, Map> orders = new Dictionary<uint, Map>();
         private readonly Queue<uint> queue = new Queue<uint>();
         private Dictionary<uint, Briefing> briefs;
@@ -87,7 +98,6 @@ namespace QoLInc
                 reports[id] = names;
                 council.Progress(game, meeting, id, names);
             }
-            calls[id] = turn.Calls;
         }
 
         private void Close(GameSettings game)
@@ -95,7 +105,7 @@ namespace QoLInc
             if (meeting == null) return;
             foreach (KeyValuePair<uint, Turn> pair in active)
             {
-                pair.Value.Stop.Cancel();
+                pair.Value.Cancel();
                 Checkpoint(game, pair.Key, pair.Value);
             }
             if (journal != null && briefs != null) journal.Record(meeting, briefs, orders, reports, calls);
@@ -124,7 +134,7 @@ namespace QoLInc
                 Turn turn = active[id];
                 bool done = turn.Done;
                 Checkpoint(game, id, turn);
-                if (!council.Authorized(game, meeting, id)) turn.Stop.Cancel();
+                if (!council.Authorized(game, meeting, id)) turn.Cancel();
                 else if (!done) continue;
                 active.Remove(id);
                 Map order = done && !turn.Stop.IsCancellationRequested ? turn.Order : null;
@@ -146,7 +156,9 @@ namespace QoLInc
                     queue.Enqueue(id);
                     continue;
                 }
-                Turn turn = new Turn(briefs[id], connect());
+                BoardJournal.CallTimes times = journal == null || journal.Failed ? null : new BoardJournal.CallTimes();
+                Turn turn = new Turn(briefs[id], connect(), times);
+                if (times != null) calls.Add(id, times);
                 active.Add(id, turn);
                 ThreadPool.QueueUserWorkItem(turn.Run);
             }
